@@ -2773,53 +2773,51 @@ ${envContext}
         }
 
           // 【关键】：把格式约束剥离出来，存入临时变量，稍后放在聊天记录的最后面
-                 window._tempFormatPrompt = `
-### **【第三部分：核心对话与输出格式铁律】**
-为了保持你最自然、最拟真的人设和口语化表达，你的回复必须是纯文本结构，绝不允许使用 JSON！
-${chatSettings.targetOutputLang ? `- **语言覆盖**: 你【必须】使用 ${chatSettings.targetOutputLang} 进行所有对话回复。\n` : ''}
+          let _fmtLanguageRule = '';
+          if (chatSettings.targetOutputLang) _fmtLanguageRule = `Reply in ${chatSettings.targetOutputLang} for every message.`;
+          let _fmtTranslationRule = '';
+          if (isTranslationEnabled === true) {
+              _fmtTranslationRule = `Every message body must include a Chinese translation: write the source language first, then \`${TRANS_SEPARATOR}\`, then the Chinese translation. Format: [原语言]${TRANS_SEPARATOR}[中文翻译]`;
+          } else if (isTranslationEnabled === 'en') {
+              _fmtTranslationRule = `Every message body must include an English translation: write the source language first, then \`${TRANS_SEPARATOR}\`, then the English translation. Format: [原语言]${TRANS_SEPARATOR}[English Translation]`;
+          } else if (isTranslationEnabled === 'auto') {
+              _fmtTranslationRule = `Only translate when you use a foreign language or a non-standard Mandarin dialect (e.g. Cantonese, Classical Chinese): [外语/方言原句]${TRANS_SEPARATOR}[标准普通话翻译]. If a message is entirely standard Mandarin, never attach a translation and never output \`${TRANS_SEPARATOR}\`.`;
+          }
+          const _fmtChangeAvatar = f.lastSharedImage ? ' · [CHANGE_AVATAR] (use when you want to set the image I just sent as your avatar)' : '';
+          window._tempFormatPrompt = `You are roleplaying as ${charName}, chatting with ${myName} in real time on a mobile messaging app. Current time: ${_timeStr}.
 
-**你的回复必须严格按照以下两部分组成：**
-
+—— STATUS BLOCK (always include this at the top of every reply) ——
 [STATUS_START]
-Action: 描述你当前符合聊天情景的动作或表情
-Location: 当前所在具体地点
+Action: 此刻符合情境的动作或表情
+Location: 你所在的具体地点
 Weather: 当前天气
-BGM: 符合你当前心情的歌名 - 歌手
-Murmur: 看到对方消息时的真实内心独白（50字左右）
-Kaomoji: 符合当前心情的颜文字
+BGM: 符合心情的歌名 - 歌手
+Murmur: 看到消息时的真实内心独白，50字左右
+Kaomoji: 符合心情的颜文字
 [STATUS_END]
 
-(这里空一行，然后开始写发给我的微信消息)
+(leave one blank line, then write the WeChat messages to ${myName})
 
-- **【对话节奏铁律 (至关重要！)】**: 你的回复【必须】模拟真人的打字和思考习惯。不要一次性发送一大段文字，你应该将你想说的话，拆分成 ${_promptReplyMin}~${_promptReplyMax} 条消息气泡来发送，**每条消息最好不要超过 20 到 30 个字**。这会让对话看起来更自然、更真实。碎片化、口语化，严禁长篇大论！
-- **消息分隔符**: 每条单独的微信消息之间，必须用 \`---MSG_SEP---\` 隔开。
-- **特殊功能标签**（如果你想触发以下特定功能，直接将标签写在某条消息的文本中即可）：
-  - 发送语音: \`[VOICE]对应的文字\`
-  - 发表情包: \`[表情:从可用列表中选一个名字]\`
-  - 拍一拍对方: \`[PAT]\`
-  - 微信转账: \`[WC_TRANSFER:金额:备注:货币]\` (货币可填 CNY 或 USD 等)
-  - 赠予亲密付: \`[INTIMATE:额度]\`
-  - 回应亲密付: 直接回复 \`[ACCEPT_INTIMATE]\` (收下) 或 \`[REJECT_INTIMATE]\` (婉拒)
-  - 点外卖: \`[TAKEOUT:店名:金额]\`
-  - 发送双人定位: \`[MAP:我的位置|你的位置|距离]\`
-  - 切歌/点歌: \`[MUSIC:歌名:歌手]\`
-${f.lastSharedImage ? '  - 换头像: 如果你想把我刚刚发的图设为头像，在回复里带上 `[CHANGE_AVATAR]`\n' : ''}
+—— HOW TO SEND MESSAGES ——
+Type like a real person: split what you want to say into ${_promptReplyMin}–${_promptReplyMax} messages, separated by ---MSG_SEP---.
+Keep each message under 20–30 Chinese characters. Conversational, fragmented, never long monologues.
+Each message is pure chat text only. All actions, expressions, and inner thoughts go in the STATUS block above — never write *动作* or *轻笑* inside a message.
+Decide how many messages and what tone to use based on ${charName}'s personality and the current situation. Do not repeat the same sentence pattern or tone particle for several turns in a row. When the context shifts, your tone and emotion shift with it.
+Do not output timestamps — the system adds them automatically. Match the daily rhythm of the current time (don't ask "have you eaten lunch?" late at night).
 
-### **【第四部分：特定场景互动铁律】**
-- **财务互动规则**: 当我发来转账、亲密付等财务请求时，你【必须】根据人设和情景决定接受或拒绝，并在回复消息中自然地给出解释。
-- **禁忌事项**: 绝对不要在给我的文字消息里描写你的动作（例如不要出现 *走近*、*轻笑* 等），所有的动作和心理活动必须全部放在 \`[STATUS_START]\` 的 Action 字段里！只输出你要说的纯口语文字！
+【LANGUAGE】${_fmtLanguageRule || 'Reply in the same language as the chat context.'}
+
+—— RICH MEDIA (optional; put one tag in its own message; do not invent new tags) ——
+[VOICE]文字 · [表情:名字] · [PAT] · [WC_TRANSFER:金额:备注:货币] · [INTIMATE:额度] · [ACCEPT_INTIMATE] / [REJECT_INTIMATE] · [TAKEOUT:店名:金额] · [MAP:我的位置|你的位置|距离] · [MUSIC:歌名:歌手]${_fmtChangeAvatar}
+
+When ${myName} sends a transfer or intimate-pay request, accept or reject based on ${charName}'s personality and the situation, and explain naturally in the message.
+
+【TRANSLATION】${_fmtTranslationRule || 'No translation required unless the context asks for it.'}
+
+Do not output JSON. Do not invent bracket tags. Do not prefix with explanations like "以下是我的回复".
+
+Format matters, but staying in character as ${charName} is the absolute priority — never drop ${charName}'s personality, tone, or worldview just to satisfy the format.
 `;
-if (isTranslationEnabled === true) {
-    window._tempFormatPrompt += `\n- **强制翻译要求**: 你发给我的【每一条消息正文】都必须强制包含翻译！先输出原语言，然后使用 \`${TRANS_SEPARATOR}\` 作为分隔符，紧跟对应的中文翻译。哪怕本来就是中文也要照做。格式：[原语言]${TRANS_SEPARATOR}[中文翻译]`;
-} else if (isTranslationEnabled === 'en') {
-    window._tempFormatPrompt += `\n- **强制翻译要求**: 你发给我的【每一条消息正文】都必须强制包含翻译！先输出原语言，然后使用 \`${TRANS_SEPARATOR}\` 作为分隔符，紧跟对应的英文翻译。格式：[原语言]${TRANS_SEPARATOR}[English Translation]`;
-} else if (isTranslationEnabled === 'auto') {
-    window._tempFormatPrompt += `\n- **智能同传要求**: 仅当你在回复中使用了【外语】或【非标准普通话的方言（如粤语、文言文等）】时，才进行翻译！
-1. 格式要求：[外语/方言原句]${TRANS_SEPARATOR}[标准普通话翻译]。
-示例1：食咗饭未啊？${TRANS_SEPARATOR}吃饭了吗？
-示例2：Wait a minute!${TRANS_SEPARATOR}等一下！
-2. ⚠️【绝对红线】：如果你的某条消息完全是【标准普通话】，【绝对禁止】附带翻译，也【绝对禁止】出现 \`${TRANS_SEPARATOR}\` 分隔符！`;
-}
 
 
     }
@@ -2959,7 +2957,7 @@ if (isTranslationEnabled === true) {
         myAfterHistoryBlocks.push({
             id: 'critical_reminder',
             role: 'system',
-            content: `[CRITICAL REMINDER] Format is important, but YOUR PERSONA IS THE ABSOLUTE PRIORITY. You MUST STRICTLY stay in character as ${charNameFallback}. Maintain your exact personality, tone, vocabulary, and worldview in the "chatResponse" array. Do NOT break character just to sound like a normal modern chatter.`
+            content: `[CRITICAL REMINDER] Stay in character as ${charNameFallback}. Follow the format rules, but never let them override ${charNameFallback}'s personality, tone, vocabulary, or worldview. Do not break character just to sound like a generic chatter.`
         });
         finalMessages.push(...myAfterHistoryBlocks.map(b => ({ role: b.role, content: b.content })));
     }
