@@ -35,10 +35,10 @@
 .desktop-edit-mode .page.ds-flat {
     display: grid !important;
     grid-template-columns: repeat(4, 1fr) !important;
-    /* 正方形格子：格高 = 格宽，4 列 × 6 行（苹果式），多余空间均分到行间距 */
-    grid-template-rows: repeat(6, 76.25px) !important;
-    grid-auto-rows: 76.25px !important;
-    gap: 8px 10px !important; /* 同步减小网格间隙 */
+    /* 正方形格子：4 列 × 6 行，行间距 = 列间距（苹果式），整块垂直居中 */
+    grid-template-rows: repeat(6, 74.75px) !important;
+    grid-auto-rows: 74.75px !important;
+    gap: 12px !important; /* 行列缝隙一致 */
 
     padding: var(--page-top-safe) 20px var(--page-bottom-safe) 20px !important;
 
@@ -48,15 +48,15 @@
     flex-shrink: 0;
     box-sizing: border-box;
     height: 100%;
-    align-content: space-evenly !important;
+    align-content: center !important;
 }
 
-/* 手机端：格宽 = (屏宽 - 左右 padding 40 - 列间距 30) / 4，格高与格宽一致 */
+/* 手机端：格宽 = (屏宽 - 左右 padding 40 - 列间距 36) / 4，格高与格宽一致 */
 @media (max-width: 900px) {
     .page.ds-flat,
     .desktop-edit-mode .page.ds-flat {
-        grid-template-rows: repeat(6, calc((100vw - 70px) / 4)) !important;
-        grid-auto-rows: calc((100vw - 70px) / 4) !important;
+        grid-template-rows: repeat(6, calc((100vw - 76px) / 4)) !important;
+        grid-auto-rows: calc((100vw - 76px) / 4) !important;
     }
 }
 
