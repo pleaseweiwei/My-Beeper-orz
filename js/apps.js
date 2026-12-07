@@ -1603,6 +1603,70 @@ async function fetchAndPopulateModels() {
     finally { btn.querySelector('i').classList.remove('fa-spin'); }
 }
 
+// 测试聊天 API 连通性：用当前填写的 Key / 地址 / 模型发一条最小消息
+async function testApiConnection() {
+    const btn = document.getElementById('test-api-btn');
+    const result = document.getElementById('test-api-result');
+    const provider = document.getElementById('api-provider-select').value;
+    const apiKey = document.getElementById('apiKeyInput').value.trim();
+    const groupId = document.getElementById('apiGroupIdInput').value.trim();
+    let endpoint = document.getElementById('apiEndpointInput').value.trim().replace(/\/+$/, '');
+    const model = document.getElementById('model-select').value;
+
+    function fail(msg) { result.style.color = '#ff4d4f'; result.textContent = msg; }
+
+    if (!apiKey) { fail('请先填写 API Key'); return; }
+    if (!model) { fail('请先选择聊天模型（可点模型旁的刷新按钮获取）'); return; }
+    if (!endpoint) {
+        if (provider === 'gemini') endpoint = 'https://generativelanguage.googleapis.com';
+        else if (provider === 'claude') endpoint = 'https://api.anthropic.com';
+    }
+    if (!endpoint) { fail('请先填写 Base URL'); return; }
+
+    btn.disabled = true;
+    btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> 正在测试...';
+    result.style.color = '#888';
+    result.textContent = '正在连接服务器，请稍候…';
+
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 30000);
+
+    try {
+        let url, headers, body;
+        if (provider === 'gemini') {
+            url = `${endpoint}/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`;
+            headers = { 'Content-Type': 'application/json' };
+            body = { contents: [{ parts: [{ text: 'Hi' }] }] };
+        } else if (provider === 'claude') {
+            url = endpoint.endsWith('/v1') ? `${endpoint}/messages` : `${endpoint}/v1/messages`;
+            headers = { 'Content-Type': 'application/json', 'x-api-key': apiKey, 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true' };
+            body = { model, max_tokens: 1, messages: [{ role: 'user', content: 'Hi' }] };
+        } else {
+            url = endpoint.endsWith('/v1') ? `${endpoint}/chat/completions` : `${endpoint}/v1/chat/completions`;
+            headers = { 'Content-Type': 'application/json', 'Authorization': `Bearer ${apiKey}` };
+            if (provider.startsWith('minimax') && groupId) headers['GroupId'] = groupId;
+            body = { model, messages: [{ role: 'user', content: 'Hi' }], stream: false };
+        }
+
+        const response = await fetch(url, { method: 'POST', headers, body: JSON.stringify(body), signal: controller.signal });
+        const text = await response.text();
+        if (response.ok) {
+            result.style.color = '#34a853';
+            result.textContent = `✅ 连接成功（HTTP ${response.status}），Key 和模型都可用`;
+        } else {
+            let msg = text;
+            try { const j = JSON.parse(text); msg = (j.error && j.error.message) || j.message || text; } catch (e) { }
+            fail(`连接失败 HTTP ${response.status}：${String(msg).slice(0, 120)}`);
+        }
+    } catch (e) {
+        fail(e.name === 'AbortError' ? '连接超时（30 秒），请检查网址或网络' : '网络错误：' + e.message + '（可能是网址不对或跨域被拦）');
+    } finally {
+        clearTimeout(timer);
+        btn.disabled = false;
+        btn.innerHTML = '<i class="fas fa-plug" style="margin-right:6px;"></i> 测试连接';
+    }
+}
+
 async function fetchAndPopulateVoiceModels() {
     // 【修改点】：优先获取专门的语音API Key和GroupID，如果没有填，才降级使用聊天的
     const apiKey = document.getElementById('voiceApiKeyInput').value || document.getElementById('apiKeyInput').value;

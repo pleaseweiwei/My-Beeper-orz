@@ -40,8 +40,14 @@ const DEFAULT_IMAGEGEN_SETTINGS = {
     polHeight: 1024,
     polEnhance: false,
 
+    // --- 自定义接口（中转站 / OpenAI 兼容生图） ---
+    customImgEndpoint: '',
+    customImgKey: '',
+    customImgModel: 'dall-e-3',
+    customImgSize: '1024x1024',
+
     // --- 通用 ---
-    activeEngine: 'nai', // 'nai' | 'pollinations'
+    activeEngine: 'nai', // 'nai' | 'pollinations' | 'custom'
     offlineAutoImage: false,
     offlineAutoImageEngine: 'pollinations',
 };
@@ -267,6 +273,88 @@ async function generateImagePollinations(prompt, options = {}) {
 }
 
 // =========================================
+// 自定义接口（中转站 / OpenAI 兼容 /images/generations）
+// =========================================
+
+function getCustomImgApiUrl(endpoint) {
+    let base = (endpoint || '').trim().replace(/\/+$/, '');
+    if (!base) throw new Error('请先在 API 设置里填写自定义生图接口地址。');
+    if (/\/images\/generations$/.test(base)) return base;
+    return base + (base.endsWith('/v1') ? '/images/generations' : '/v1/images/generations');
+}
+
+async function generateImageCustom(prompt, negativePrompt, options = {}) {
+    const settings = loadImagegenSettings();
+    if (!settings.customImgKey) throw new Error('未填写自定义接口的 API Key，请前往 API 设置配置。');
+
+    const url = getCustomImgApiUrl(settings.customImgEndpoint);
+    const payload = {
+        model: settings.customImgModel || 'dall-e-3',
+        prompt: prompt,
+        n: 1,
+        size: settings.customImgSize || '1024x1024',
+        response_format: 'b64_json',
+    };
+    // 只有填了负面提示词的中转站才可能支持；默认不随包发送，避免官方接口报错
+    if (options.sendNegative && negativePrompt) payload.negative_prompt = negativePrompt;
+
+    let response = await fetch(url, {
+        method: 'POST',
+        headers: {
+            'Content-Type': 'application/json',
+            'Authorization': `Bearer ${settings.customImgKey}`,
+        },
+        body: JSON.stringify(payload),
+    });
+
+    // 部分模型（如 gpt-image-1）不接受 response_format，自动去掉重试一次
+    if (!response.ok && payload.response_format) {
+        const errText = await response.text().catch(() => '');
+        if (/response_format/i.test(errText)) {
+            delete payload.response_format;
+            response = await fetch(url, {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'Authorization': `Bearer ${settings.customImgKey}`,
+                },
+                body: JSON.stringify(payload),
+            });
+        } else {
+            throw new Error(`接口错误 ${response.status}: ${errText.slice(0, 200)}`);
+        }
+    }
+
+    if (!response.ok) {
+        const errText = await response.text().catch(() => '');
+        throw new Error(`接口错误 ${response.status}: ${errText.slice(0, 200)}`);
+    }
+
+    const data = await response.json();
+    const item = data && data.data && data.data[0];
+    if (!item) throw new Error('接口没有返回图片数据');
+
+    if (item.b64_json) {
+        return [`data:image/png;base64,${item.b64_json}`];
+    }
+    if (item.url) {
+        try {
+            const imgResp = await fetch(item.url);
+            const blob = await imgResp.blob();
+            const dataUrl = await new Promise((resolve) => {
+                const reader = new FileReader();
+                reader.onload = (e) => resolve(e.target.result);
+                reader.readAsDataURL(blob);
+            });
+            return [dataUrl];
+        } catch (e) {
+            return [item.url];
+        }
+    }
+    throw new Error('接口返回格式不认识（既没有 b64_json 也没有 url）');
+}
+
+// =========================================
 // 统一生成入口（智能选择引擎）
 // =========================================
 
@@ -314,6 +402,8 @@ async function generateImages(aiScenePrompt, chatId, options = {}) {
     
     if (engine === 'nai') {
         return await generateImageNai(finalPrompt, finalNegative, options);
+    } else if (engine === 'custom') {
+        return await generateImageCustom(finalPrompt, finalNegative, options);
     } else {
         return await generateImagePollinations(finalPrompt, options);
     }
@@ -731,6 +821,7 @@ window.openImagegenTestModal = function() {
                         <select id="imgtest-engine">
                             <option value="nai">NovelAI</option>
                             <option value="pollinations">Pollinations</option>
+                            <option value="custom">自定义接口 (中转站)</option>
                         </select>
                     </div>
                     <div class="form-group">
@@ -754,9 +845,14 @@ window.openImagegenTestModal = function() {
         document.body.appendChild(modal);
     }
     modal.classList.add('active');
+    // 默认选中当前使用的引擎
+    const engineSelect = document.getElementById('imgtest-engine');
+    if (engineSelect) engineSelect.value = loadImagegenSettings().activeEngine || 'pollinations';
 };
 
 window.runImagegenTest = async function() {
+    // 测试前先把当前面板填写的内容静默保存，避免读到旧配置
+    if (typeof saveImagegenSettingsUI === 'function') saveImagegenSettingsUI(true);
     const btn = document.getElementById('imgtest-btn');
     const resultDiv = document.getElementById('imgtest-result');
     const engine = document.getElementById('imgtest-engine').value;
@@ -773,6 +869,8 @@ window.runImagegenTest = async function() {
         let imgs;
         if (engine === 'nai') {
             imgs = await generateImageNai(positive, negative);
+        } else if (engine === 'custom') {
+            imgs = await generateImageCustom(positive, negative);
         } else {
             imgs = await generateImagePollinations(positive);
         }
@@ -854,6 +952,16 @@ window.initImagegenSettingsUI = function() {
     if (polModel) polModel.value = settings.polModel || 'flux';
     if (polEnhance) polEnhance.checked = settings.polEnhance;
 
+    // 自定义接口
+    const cEndpoint = document.getElementById('custom-img-endpoint');
+    const cKey = document.getElementById('custom-img-key');
+    const cModel = document.getElementById('custom-img-model');
+    const cSize = document.getElementById('custom-img-size');
+    if (cEndpoint) cEndpoint.value = settings.customImgEndpoint || '';
+    if (cKey) cKey.value = settings.customImgKey || '';
+    if (cModel) cModel.value = settings.customImgModel || '';
+    if (cSize) cSize.value = settings.customImgSize || '1024x1024';
+
     // 通用
     const activeEngine = document.getElementById('imagegen-active-engine');
     if (activeEngine) activeEngine.value = settings.activeEngine || 'pollinations';
@@ -863,9 +971,18 @@ window.initImagegenSettingsUI = function() {
 
     const offlineEngine = document.getElementById('imagegen-offline-engine');
     if (offlineEngine) offlineEngine.value = settings.offlineAutoImageEngine || 'pollinations';
+
+    // 按当前引擎显示对应面板
+    const eng = settings.activeEngine || 'pollinations';
+    const polPanel = document.getElementById('simple-pol-panel');
+    const naiPanel = document.getElementById('simple-nai-panel');
+    const cusPanel = document.getElementById('simple-custom-panel');
+    if (polPanel) polPanel.style.display = eng === 'pollinations' ? 'block' : 'none';
+    if (naiPanel) naiPanel.style.display = eng === 'nai' ? 'block' : 'none';
+    if (cusPanel) cusPanel.style.display = eng === 'custom' ? 'block' : 'none';
 };
 
-window.saveImagegenSettingsUI = function() {
+window.saveImagegenSettingsUI = function(silent) {
     const settings = loadImagegenSettings();
 
     // NAI
@@ -915,6 +1032,16 @@ window.saveImagegenSettingsUI = function() {
     if (polModel) settings.polModel = polModel.value.trim() || 'flux';
     if (polEnhance) settings.polEnhance = polEnhance.checked;
 
+    // 自定义接口
+    const cEndpoint = document.getElementById('custom-img-endpoint');
+    const cKey = document.getElementById('custom-img-key');
+    const cModel = document.getElementById('custom-img-model');
+    const cSize = document.getElementById('custom-img-size');
+    if (cEndpoint) settings.customImgEndpoint = cEndpoint.value.trim();
+    if (cKey) settings.customImgKey = cKey.value.trim();
+    if (cModel) settings.customImgModel = cModel.value.trim() || 'dall-e-3';
+    if (cSize) settings.customImgSize = cSize.value;
+
     // 通用
     const activeEngine = document.getElementById('imagegen-active-engine');
     if (activeEngine) settings.activeEngine = activeEngine.value;
@@ -926,7 +1053,7 @@ window.saveImagegenSettingsUI = function() {
     if (offlineEngine) settings.offlineAutoImageEngine = offlineEngine.value;
 
     saveImagegenSettings(settings);
-    if (typeof showToast === 'function') showToast('✅ 设置已保存');
+    if (!silent && typeof showToast === 'function') showToast('✅ 设置已保存');
 };
 
 window.toggleNaiCustomProxy = function(val) {

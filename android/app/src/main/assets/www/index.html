@@ -1414,6 +1414,12 @@
                         <button id="fetch-models-btn" type="button"><i class="fas fa-sync-alt"></i></button>
                       </div>
                     </div>
+                    <div class="form-group" style="padding-top:0;">
+                      <button type="button" class="stg-ps-btn" id="test-api-btn" onclick="testApiConnection()" style="width:100%; background:#2b2b2b; color:#fff; height:42px; border-radius:14px;">
+                        <i class="fas fa-plug" style="margin-right:6px;"></i> 测试连接
+                      </button>
+                      <div id="test-api-result" style="margin-top:8px; font-size: calc(11px * var(--font-scale)); text-align:center; line-height:1.5;"></div>
+                    </div>
                     <div class="form-group stg-flex-row">
                       <label>发散度 (Temp) <span id="temperature-value" style="font-weight:800; color:#222; margin-left:6px;">0.7</span></label>
                       <input type="range" id="temperature-slider" min="0" max="2" step="0.1" value="0.7" style="width: 50%;">
@@ -1485,14 +1491,16 @@
                     <!-- 引擎选择 (隐式同步线下引擎) -->
                     <div class="form-group stg-flex-row">
                       <label>生图引擎</label>
-                      <select id="imagegen-active-engine" onchange="document.getElementById('imagegen-offline-engine').value = this.value; document.getElementById('simple-nai-panel').style.display = (this.value === 'nai') ? 'block' : 'none'; document.getElementById('simple-pol-panel').style.display = (this.value === 'pollinations') ? 'block' : 'none';">
+                      <select id="imagegen-active-engine" onchange="document.getElementById('imagegen-offline-engine').value = this.value; document.getElementById('simple-nai-panel').style.display = (this.value === 'nai') ? 'block' : 'none'; document.getElementById('simple-pol-panel').style.display = (this.value === 'pollinations') ? 'block' : 'none'; document.getElementById('simple-custom-panel').style.display = (this.value === 'custom') ? 'block' : 'none';">
                         <option value="pollinations">Pollinations (免费免配 / 推荐)</option>
                         <option value="nai">NovelAI (二次元专业 / 需 Key)</option>
+                        <option value="custom">自定义接口 (中转站 / OpenAI 兼容)</option>
                       </select>
                       <!-- 隐藏的同步选择器，保证底层代码不出错 -->
                       <select id="imagegen-offline-engine" style="display:none;">
                           <option value="pollinations">Pollinations</option>
                           <option value="nai">NovelAI</option>
+                          <option value="custom">自定义接口</option>
                       </select>
                     </div>
 
@@ -1532,6 +1540,33 @@
                       <div class="form-group stg-flex-row" style="border-bottom:none;">
                         <label>画面比例</label>
                         <select id="nai-size-select"></select>
+                      </div>
+                    </div>
+
+                    <!-- 3. 自定义接口面板 (中转站 / OpenAI 兼容) -->
+                    <div id="simple-custom-panel" style="display:none;">
+                      <div class="form-group stg-flex-row">
+                        <label>接口地址</label>
+                        <input type="text" id="custom-img-endpoint" placeholder="https://你的站点/v1">
+                      </div>
+                      <div class="form-group stg-flex-row">
+                        <label>API Key</label>
+                        <input type="password" id="custom-img-key" placeholder="sk-...">
+                      </div>
+                      <div class="form-group stg-flex-row">
+                        <label>生图模型</label>
+                        <input type="text" id="custom-img-model" placeholder="如 dall-e-3 / gpt-image-1 / flux">
+                      </div>
+                      <div class="form-group stg-flex-row" style="border-bottom:none;">
+                        <label>图片尺寸</label>
+                        <select id="custom-img-size">
+                          <option value="1024x1024">方图 1024×1024</option>
+                          <option value="1024x1536">竖图 1024×1536</option>
+                          <option value="1536x1024">横图 1536×1024</option>
+                        </select>
+                      </div>
+                      <div style="font-size: calc(10px * var(--font-scale)); color:#999; padding:2px 0 8px; line-height:1.6;">
+                        填中转站的网址和 Key 即可，走 OpenAI 的 /images/generations 接口；地址带不带 /v1 都可以。
                       </div>
                     </div>
 
@@ -8597,8 +8632,8 @@ function switchCsTab(id) {
 <script>
 (function() {
     // 当前网页包版本：每次发新包时 +1（与仓库根目录 version.json 保持一致）。
-    window.__BEEPER_WEB_VERSION__ = 28;
-    var _localVersion = 28;
+    window.__BEEPER_WEB_VERSION__ = 29;
+    var _localVersion = 29;
     var _updateVersion = null;
     var _updateUrl = '';
     var _defaultUpdateUrl = 'https://cdn.jsdelivr.net/gh/pleaseweiwei/My-Beeper-orz@main/web_update.zip';
