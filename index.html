@@ -3512,15 +3512,39 @@
                 <label>深度 (Depth, 距离最新对话条数)</label>
                 <input type="number" id="entry-depth" value="2" min="1" max="100" style="width: 100%; border: 1px solid #eee; border-radius: 8px; padding: 10px; font-size: calc(13px * var(--font-scale)); background: #fafafa; outline: none;">
             </div>
+            <div class="wb-form-row">
+                <div class="wb-input-group" style="flex:1;">
+                    <label>触发顺序</label>
+                    <input type="number" id="entry-order" value="50" min="0" max="9999" placeholder="越小越靠前">
+                </div>
+                <div class="wb-input-group" style="flex:1;">
+                    <label>触发概率 (%)</label>
+                    <input type="number" id="entry-probability" value="100" min="0" max="100" placeholder="100=必触发">
+                </div>
+            </div>
             <div class="input-group">
                 <label>备注 (Comment)</label>
                 <input type="text" id="entry-comment" placeholder="仅用于自己看">
             </div>
-            <div class="wb-form-row">
+            <div class="wb-form-row" style="flex-wrap: wrap; gap: 12px;">
                  <div class="wb-toggle-group">
                     <label>启用 (Enabled)</label>
                     <label class="switch" style="transform: scale(0.8);">
                         <input type="checkbox" id="entry-enabled" checked>
+                        <span class="slider round"></span>
+                    </label>
+                </div>
+                <div class="wb-toggle-group">
+                    <label>正则 (Regex)</label>
+                    <label class="switch" style="transform: scale(0.8);">
+                        <input type="checkbox" id="entry-use-regex">
+                        <span class="slider round"></span>
+                    </label>
+                </div>
+                <div class="wb-toggle-group">
+                    <label>常驻 (Always)</label>
+                    <label class="switch" style="transform: scale(0.8);">
+                        <input type="checkbox" id="entry-constant">
                         <span class="slider round"></span>
                     </label>
                 </div>

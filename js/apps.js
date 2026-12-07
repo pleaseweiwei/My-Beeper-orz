@@ -4562,6 +4562,18 @@ const ONLINE_VOICE_KEY = 'myCoolPhone_onlineVoiceConfig';
 let chatHistoryCache = {};
 let chatHistorySaveTimers = {};
 
+window.getRecentWorldBookContext = function(chatId) {
+    try {
+        const history = (chatId && chatHistoryCache[chatId]) || [];
+        return history.slice(-12)
+            .map(msg => String(msg.content || msg.text || ''))
+            .filter(Boolean)
+            .join('\n');
+    } catch (_) {
+        return '';
+    }
+};
+
 // 1. 保存单条消息到 IndexedDB (已集成自动总结与动态未读触发器)
 async function saveMessageToHistory(chatId, msgData) {
     if (!chatId) return;
