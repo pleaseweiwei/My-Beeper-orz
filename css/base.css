@@ -13,7 +13,7 @@
     --shadow-float: 0 15px 35px rgba(0,0,0,0.05);
     --radius-lg: 32px;
     --radius-sm: 24px;
-    --page-top-safe: max(calc(env(safe-area-inset-top, 0px) + 14px), 14px);
+    --page-top-safe: max(calc(env(safe-area-inset-top, 0px) + 20px), 20px);
     --page-bottom-safe: calc(env(safe-area-inset-bottom) + 115px);
     --header-top-safe: var(--page-top-safe);
     --header-inline-gap: 24px;
@@ -106,7 +106,7 @@ body {
     /* === 改为 4x7 正方形网格 === */
     display: grid;
     grid-template-columns: repeat(4, 1fr);
-    grid-template-rows: repeat(7, 75px); /* 【修改】减去最后一行，避免和底栏重叠 */
+    grid-template-rows: repeat(7, minmax(70px, 1fr)); /* 行高随屏幕高度均分，上下留白平衡，不再堆在顶部 */
     gap: 8px 10px; /* 减小网格间隙 */
     align-content: start; 
     position: relative;
