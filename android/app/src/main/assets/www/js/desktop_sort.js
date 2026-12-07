@@ -470,7 +470,7 @@
             dragClass: 'sortable-drag',
             fallbackOnBody: true,
             // 苹果式拖拽：其它图标让位滑动，而不是两个互换
-            swap: false,
+            swap: true,
             onStart: function(e) {
                 if ('vibrate' in navigator) navigator.vibrate(50);
                 e.item.style.transform = 'scale(1.05)';
@@ -532,7 +532,7 @@
                 dragClass: 'sortable-drag',
                 fallbackOnBody: true,
                 // 苹果式拖拽：其它图标让位滑动，而不是两个互换
-                swap: false,
+                swap: true,
                 onStart: function(e) {
                     if ('vibrate' in navigator) navigator.vibrate(50);
                     e.item.style.transform = 'scale(1.05)';

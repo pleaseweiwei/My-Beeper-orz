@@ -125,18 +125,18 @@ body {
     transform-origin: left center;
 }
 
-/* 音乐组件：只占 1 行正方形格子，内部整体缩小一号 */
+/* 音乐组件：占 2 行，恢复正常大小（唱片 + 音波都保留） */
 .page > .music-widget.sortable-item {
     height: 100% !important;
     margin: 0 !important;
     transform: none;
-    padding: 8px 12px;
-    gap: 12px;
+    padding: 14px 18px;
+    gap: 16px;
 }
-.page > .music-widget .vinyl-record { width: 44px; height: 44px; }
-.page > .music-widget .vinyl-inner { width: 18px; height: 18px; }
-.page > .music-widget .music-title { font-size: calc(15px * var(--font-scale)); }
-.page > .music-widget .wave-box { display: none; }
+.page > .music-widget .vinyl-record { width: 96px; height: 96px; }
+.page > .music-widget .vinyl-inner { width: 40px; height: 40px; }
+.page > .music-widget .music-title { font-size: calc(19px * var(--font-scale)); }
+.page > .music-widget .wave-box { display: flex; }
 
 /* 第三页韩系组件：网格占三行，填满该网格区域并垂直居中 */
 .page > .k-mood-board.sortable-item {
@@ -144,8 +144,10 @@ body {
     margin: auto !important; /* 在三行的网格空间内居中 */
 }
 
-/* 4×5 网格下：拍立得照片墙在网格区域内垂直居中，避免堆在顶部 */
+/* 拍立得照片墙：占满三行网格区域并垂直居中 */
 .page > .photo-stack.sortable-item {
+    height: 100% !important;
+    margin: 0 !important;
     align-items: center;
 }
 
