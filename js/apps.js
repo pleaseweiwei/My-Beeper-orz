@@ -6260,12 +6260,62 @@ window.openChatSettingsFromProfile = function() {
 
 
 
+// 找出只绑定当前角色、且未全局启用的世界书
+function getFriendWorldBookIds(friend) {
+    const value = friend?.worldbook;
+    return Array.isArray(value) ? value : (value ? [value] : []);
+}
+
+function getExclusiveWorldBooksForFriend(id) {
+    if (!friendsData[id] || typeof worldBooks === 'undefined' || !Array.isArray(worldBooks)) return [];
+    return worldBooks.filter(book => {
+        if (!book || book.global) return false;
+        const boundFriendIds = Object.keys(friendsData).filter(friendId =>
+            getFriendWorldBookIds(friendsData[friendId]).includes(book.id)
+        );
+        return boundFriendIds.length === 1 && boundFriendIds[0] === id;
+    });
+}
+
+function chooseWorldBooksForFriendDeletion(id) {
+    const books = getExclusiveWorldBooksForFriend(id);
+    if (!books.length) return [];
+    const friendName = friendsData[id].remark || friendsData[id].realName || id;
+    const bookNames = books.map(book => `《${book.title || book.id}》`).join('、');
+    const shouldDelete = confirm(
+        `"${friendName}" 绑定了以下仅属于 TA 的世界书：\n${bookNames}\n\n` +
+        `点击“确定”：删除角色，并同时删除这些世界书。\n` +
+        `点击“取消”：仍删除角色，但保留这些世界书。\n\n` +
+        `全局启用或与其他角色共用的世界书不会受影响。`
+    );
+    return shouldDelete ? books.map(book => book.id) : [];
+}
+
+async function deleteSelectedExclusiveWorldBooks(id, selectedIds) {
+    if (!Array.isArray(selectedIds) || !selectedIds.length || typeof worldBooks === 'undefined') return;
+    const validIds = new Set(getExclusiveWorldBooksForFriend(id).map(book => book.id));
+    const idsToDelete = new Set(selectedIds.filter(bookId => validIds.has(bookId)));
+    if (!idsToDelete.size) return;
+
+    worldBooks = worldBooks.filter(book => !idsToDelete.has(book.id));
+    await saveWorldBooksData();
+
+    if (typeof currentBookId !== 'undefined' && idsToDelete.has(currentBookId) && typeof backToShelf === 'function') {
+        backToShelf();
+    }
+    const app = document.getElementById('worldBookApp');
+    if (app?.classList.contains('open') && typeof renderShelf === 'function') renderShelf();
+}
+
 // 删除好友的通用函数
 async function deleteFriendInternal(id) {
     if (!friendsData[id]) return;
     
     const friendName = friendsData[id].remark || friendsData[id].realName || id;
     if (!confirm(`确定要删除 "${friendName}" 这个好友吗？此操作不可恢复，但该同名的新角色不会受到影响。`)) return;
+
+    const worldBookIdsToDelete = chooseWorldBooksForFriendDeletion(id);
+    await deleteSelectedExclusiveWorldBooks(id, worldBookIdsToDelete);
 
     // 不删除整个角色数据，而是给原数据打上特殊标记使其不再显示在通讯录和聊天列表中。
     // 但是考虑到可能需要真的删除释放空间，或者如果仅仅是改个 id 可以规避同名问题。
@@ -6317,9 +6367,10 @@ async function deleteFriendInternal(id) {
 let metaDeleteState = {
     targetId: null,
     count: 0,
-    maxCount: 3, 
+    maxCount: 3,
     isProcessing: false,
-    activePopups: []
+    activePopups: [],
+    worldBookIds: []
 };
 
 // 2. 本地故障词库 (作为AI失败时的兜底)
@@ -6395,7 +6446,7 @@ window.preloadMetaDeleteData = async function() {
 }
 
 // 4. 删除序列启动函数
-window.startMetaDeleteSequence = function(id) {
+window.startMetaDeleteSequence = function(id, worldBookIds = []) {
     if (!friendsData[id]) return;
     if (metaDeleteState.isProcessing) return;
 
@@ -6404,7 +6455,8 @@ window.startMetaDeleteSequence = function(id) {
         count: 0,
         maxCount: 3,
         isProcessing: false,
-        activePopups: []
+        activePopups: [],
+        worldBookIds
     };
 
     const container = document.getElementById('meta-overlay-container');
@@ -6565,6 +6617,7 @@ async function finalizeDelete() {
     container.appendChild(finalDiv);
 
     if (friend) {
+        await deleteSelectedExclusiveWorldBooks(id, metaDeleteState.worldBookIds || []);
         delete friendsData[id];
         await saveFriendsData();
         await IDB.delete(scopedChatKey(id));
@@ -6618,8 +6671,9 @@ window.deleteFriendFromProfile = function() {
         }
     }
     
+    const worldBookIdsToDelete = chooseWorldBooksForFriendDeletion(id);
     closeContactProfile();
-    startMetaDeleteSequence(id);
+    startMetaDeleteSequence(id, worldBookIdsToDelete);
 };
 // 拉黑：标记 blocked = true，并让 TA 以“好友申请”的方式出现
 window.blockFriendFromProfile = function() {
