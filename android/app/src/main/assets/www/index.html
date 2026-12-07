@@ -8597,16 +8597,17 @@ function switchCsTab(id) {
 <script>
 (function() {
     // 当前网页包版本：每次发新包时 +1（与仓库根目录 version.json 保持一致）。
-    window.__BEEPER_WEB_VERSION__ = 21;
-    var _localVersion = 21;
+    window.__BEEPER_WEB_VERSION__ = 22;
+    var _localVersion = 22;
     var _updateVersion = null;
     var _updateUrl = '';
     var _defaultUpdateUrl = 'https://cdn.jsdelivr.net/gh/pleaseweiwei/My-Beeper-orz@main/web_update.zip';
     // 备用下载源：GitHub Release 里的同一个更新包
     var _githubUpdateUrl = 'https://github.com/pleaseweiwei/My-Beeper-orz/releases/download/build-19/web_update.zip';
-    // 远端版本清单：优先 jsDelivr（国内可直连），失败再走 GitHub raw
+    // 远端版本清单：多源同时查，取最高版本（任何一个源没刷新也不影响）
     var _remoteMetaUrls = [
         'https://cdn.jsdelivr.net/gh/pleaseweiwei/My-Beeper-orz@main/version.json',
+        'https://pleaseweiwei.github.io/My-Beeper-orz/version.json',
         'https://raw.githubusercontent.com/pleaseweiwei/My-Beeper-orz/main/version.json'
     ];
 
@@ -8679,28 +8680,34 @@ function switchCsTab(id) {
     };
 
     async function checkRemoteUpdate(manual) {
-        for (var i = 0; i < _remoteMetaUrls.length; i++) {
+        var best = null;
+        var anySuccess = false;
+        await Promise.all(_remoteMetaUrls.map(async function(u) {
             try {
-                var metaResp = await fetch(_remoteMetaUrls[i] + '?ts=' + Date.now(), { cache: 'no-store' });
-                if (!metaResp.ok) continue;
-                var meta = await metaResp.json();
-                var remoteVersion = parseInt(meta.version, 10) || 0;
-                if (remoteVersion > _localVersion) {
-                    showUpdateNotif(remoteVersion, meta.url || _defaultUpdateUrl);
-                    return true;
+                var resp = await fetch(u + '?ts=' + Date.now(), { cache: 'no-store' });
+                if (!resp.ok) return;
+                var meta = await resp.json();
+                anySuccess = true;
+                var v = parseInt(meta.version, 10) || 0;
+                if (!best || v > best.version) {
+                    best = { version: v, url: meta.url || _defaultUpdateUrl };
                 }
-                if (manual) {
-                    if (typeof showToast === 'function') showToast('已经是最新版本 v' + _localVersion);
-                    else alert('已经是最新版本 v' + _localVersion);
-                }
-                return false;
             } catch (e) {
-                // 换下一个源；全都失败就静默，不打扰正常使用
+                // 单个源失败就跳过
             }
+        }));
+        if (best && best.version > _localVersion) {
+            showUpdateNotif(best.version, best.url);
+            return true;
         }
         if (manual) {
-            if (typeof showToast === 'function') showToast('检查更新失败，请检查网络后重试');
-            else alert('检查更新失败，请检查网络后重试');
+            if (anySuccess) {
+                if (typeof showToast === 'function') showToast('已经是最新版本 v' + _localVersion);
+                else alert('已经是最新版本 v' + _localVersion);
+            } else {
+                if (typeof showToast === 'function') showToast('检查更新失败，请检查网络后重试');
+                else alert('检查更新失败，请检查网络后重试');
+            }
         }
         return false;
     }
