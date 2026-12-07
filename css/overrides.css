@@ -2604,3 +2604,80 @@ body[data-desktop-mode="night"] [style*="color:rgb(85, 85, 85)"],
 body[data-desktop-mode="night"] [style*="color:rgb(102, 102, 102)"] {
     color: #e6e6eb !important;
 }
+
+/* 夜间：生成失败弹窗的标题栏和底部按钮栏 */
+body[data-desktop-mode="night"] #ai-error-modal .modal-box,
+body[data-desktop-mode="night"] #ai-error-modal .modal-header,
+body[data-desktop-mode="night"] #ai-error-modal .modal-footer {
+    background: #24252c !important;
+    color: #ececf0 !important;
+}
+body[data-desktop-mode="night"] #ai-error-modal .modal-body {
+    background: #24252c !important;
+}
+body[data-desktop-mode="night"] #ai-error-modal .modal-header {
+    border-bottom-color: rgba(255,255,255,.08) !important;
+}
+body[data-desktop-mode="night"] #ai-error-modal .modal-footer {
+    border-top-color: rgba(255,255,255,.08) !important;
+}
+body[data-desktop-mode="night"] #ai-error-modal #ai-error-reason,
+body[data-desktop-mode="night"] #ai-error-modal #ai-error-detail,
+body[data-desktop-mode="night"] #ai-error-modal .modal-header i {
+    color: #e6e6eb !important;
+}
+body[data-desktop-mode="night"] #ai-error-modal #ai-error-detail {
+    background: #1e1f26 !important;
+    border-color: rgba(255,255,255,.12) !important;
+}
+body[data-desktop-mode="night"] #ai-error-modal .btn-cancel {
+    background: #3a3b45 !important;
+    color: #ececf0 !important;
+}
+body[data-desktop-mode="night"] #ai-error-modal .btn-confirm {
+    background: #17181d !important;
+    color: #ececf0 !important;
+}
+
+/* 夜间：线下模式底部三个工具按钮 */
+body[data-desktop-mode="night"] #offlineModeView .offline-tools span {
+    background: #2a2b33 !important;
+    color: #dcdce2 !important;
+    border-color: rgba(255,255,255,.12) !important;
+}
+body[data-desktop-mode="night"] #offlineModeView .offline-tools span.active,
+body[data-desktop-mode="night"] #offlineModeView .offline-tools span:hover {
+    background: #454650 !important;
+    color: #fff !important;
+    border-color: rgba(255,255,255,.2) !important;
+}
+
+/* 夜间：聊天设置吸顶标签必须有实底，滚动时不能和正文叠字 */
+body[data-desktop-mode="night"] #chatSettingsPage .cs-tab-bar {
+    background: #15161b !important;
+    background-image: none !important;
+    border-bottom: 1px solid rgba(255,255,255,.06);
+}
+body[data-desktop-mode="night"] #chatSettingsPage .cs-tab-btn {
+    color: #aaaab4 !important;
+}
+body[data-desktop-mode="night"] #chatSettingsPage .cs-tab-btn.active {
+    background: #3a3b45 !important;
+    color: #fff !important;
+}
+/* 原 #cs-persona 规则带 id 和 !important，需单独覆盖 */
+body[data-desktop-mode="night"] #chatSettingsPage #cs-persona {
+    background: #2a2b33 !important;
+    color: #ececf0 !important;
+    border-color: rgba(255,255,255,.12) !important;
+}
+body[data-desktop-mode="night"] #chatSettingsPage #cs-persona::placeholder {
+    color: #8e8f99 !important;
+}
+body[data-desktop-mode="night"] #chatSettingsPage .cs-save-footer {
+    background: linear-gradient(to top, #15161b 60%, rgba(21,22,27,0)) !important;
+}
+body[data-desktop-mode="night"] #chatSettingsPage .cs-save-footer .btn-save {
+    background: #2a2b33 !important;
+    color: #ececf0 !important;
+}
