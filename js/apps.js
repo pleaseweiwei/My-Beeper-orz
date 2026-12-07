@@ -2619,6 +2619,11 @@ async function sendMessageToAI(userMessage) {
     chatMessages.scrollTop = chatMessages.scrollHeight;
 
     let systemPrompt = "";
+    const myPromptBlocks = [];
+    const addPromptBlock = (id, content) => {
+        const text = String(content || '').trim();
+        if (text) myPromptBlocks.push({ id, content: text });
+    };
     let f = friendsData[targetChatId] || {};
     let chatSettings = f.chatSettings || {}; 
 
@@ -2686,7 +2691,7 @@ if (targetChatType !== 'group') {
         const _gMin = Math.max(1, parseInt(gSet.replyMin) || 1);
         const _gMax = Math.max(_gMin, parseInt(gSet.replyMax) || 5);
 
-        systemPrompt = `
+        addPromptBlock('group_main', `
         你负责扮演这个群里除用户以外的所有角色，自然地推动群聊对话。
 
         [群成员设定]
@@ -2698,7 +2703,7 @@ if (targetChatType !== 'group') {
         - 你本次必须生成 ${_gMin} 到 ${_gMax} 条消息。不要一次性发一大段话。
         【禁止】以任何形式替用户发言。
         输出格式：每行一条，角色名: 消息内容
-        `;
+        `);
     } else {
         // ------ 单聊逻辑 (结构化多部分提示词模板) ------
         const currentAffection = Number(f.affection || 0);
@@ -2733,12 +2738,13 @@ if (targetChatType !== 'group') {
   - 当前基准时间: ${_timeStr} (请根据我们各自的现实映射地区，推算此时对应的地方时差与大致天气、昼夜状态，并在对话和状态中自然体现出来，允许自由切换使用货币)`;
         }
 
-          systemPrompt = `
+          addPromptBlock('character_core', `
 ### **【第一部分：角色核心设定】**
 你现在将扮演一个名为“**${charName}**”的角色。
 - **核心人设**: 
 ${parseMacros(f.persona || '小王')}
-
+`);
+        addPromptBlock('relation_anchor', `
 ### **【第二部分：世界观与关系锚点】**
 ${wbData.before_char ? `- **世界观背景**: ${parseMacros(wbData.before_char)}\n` : ''}
 ${(() => { const me = personasMeta[currentPersonaId]; return (me && me.persona) ? `- **关于我（聊天对象）的档案**: ${me.persona}\n` : ''; })()}
@@ -2748,20 +2754,22 @@ ${envContext}
 - **情侣空间**: ${f.lovespaceEnabled ? '已开启' : '未开启'}
 - **可用表情包列表**: [${stickerListStr}]
 - 你的钱包余额: 8888 金币
-`;
+`);
 
         if (f.summaries && f.summaries.length > 0) {
             const coreSummaries = f.summaries.filter(s => s.isCondensed);
             const recentSummaries = f.summaries.filter(s => !s.isCondensed);
+            let summaryBlock = '';
             if (coreSummaries.length > 0) {
-                systemPrompt += `- **核心大纲**: ${coreSummaries.map(s => s.text).join(' | ')}\n`;
+                summaryBlock += `- **核心大纲**: ${coreSummaries.map(s => s.text).join(' | ')}\n`;
             }
             if (recentSummaries.length > 0) {
-                systemPrompt += `- **近期进展**: ${recentSummaries.map(s => s.text).join(' | ')}\n`;
+                summaryBlock += `- **近期进展**: ${recentSummaries.map(s => s.text).join(' | ')}\n`;
             }
+            addPromptBlock('summaries', summaryBlock);
         }
         if (f.relationshipLog && f.relationshipLog.length > 0) {
-            systemPrompt += `- **关系里程碑**: ${f.relationshipLog.map(r => r.text).join(' | ')}\n`;
+            addPromptBlock('relationship_log', `- **关系里程碑**: ${f.relationshipLog.map(r => r.text).join(' | ')}\n`);
         }
 
           // 【关键】：把格式约束剥离出来，存入临时变量，稍后放在聊天记录的最后面
@@ -2826,7 +2834,7 @@ if (isTranslationEnabled === true) {
                 const _awareness = JSON.parse(localStorage.getItem('tr_pin_awareness') || '{}');
                 if (_awareness[currentChatId]) { _pin = _awareness[currentChatId].pin; _hint = _awareness[currentChatId].hint; }
             }
-            if (_pin) systemPrompt += `\n[PRIVATE KNOWLEDGE] Your phone unlock PIN is: ${_pin}. Hint: ${_hint || 'secret'}. Do NOT reveal it unless asked.`;
+            if (_pin) addPromptBlock('phone_pin_awareness', `[PRIVATE KNOWLEDGE] Your phone unlock PIN is: ${_pin}. Hint: ${_hint || 'secret'}. Do NOT reveal it unless asked.`);
         } catch (e) {}
     }
 
@@ -2838,7 +2846,7 @@ if (isTranslationEnabled === true) {
         try {
             const _pendingTamper = JSON.parse(localStorage.getItem('tr_pending_context') || '[]');
             if (_pendingTamper.length > 0) {
-                systemPrompt += `\n[⚠️ PHONE MISCHIEF ALERT]\n你刚拿回手机，发现用户刚才偷看了你的手机，做了以下事情：\n${_pendingTamper.join('\n')}\n请在下一条回复中对此做出自然反应。`;
+                addPromptBlock('phone_mischief_alert', `[⚠️ PHONE MISCHIEF ALERT]\n你刚拿回手机，发现用户刚才偷看了你的手机，做了以下事情：\n${_pendingTamper.join('\n')}\n请在下一条回复中对此做出自然反应。`);
                 localStorage.removeItem('tr_pending_context');
             }
         } catch (e) {}
@@ -2881,16 +2889,16 @@ if (isTranslationEnabled === true) {
     // === [一起听] & 记忆引擎 ===
     if (typeof getMusicContext === 'function') {
         const musicCtx = getMusicContext();
-        if (musicCtx) systemPrompt += musicCtx;
+        if (musicCtx) addPromptBlock('music_context', musicCtx);
     }
     if (targetChatType === 'single') {
         if (typeof buildSituationalAwareness === 'function') {
             const _sa = buildSituationalAwareness(chatSettings);
-            if (_sa) systemPrompt += `\n[SITUATIONAL AWARENESS]:\n${_sa}`;
+            if (_sa) addPromptBlock('situational_awareness', `[SITUATIONAL AWARENESS]:\n${_sa}`);
         }
         if (typeof buildLinkedMemoryContext === 'function') {
             const _linkedCtx = await buildLinkedMemoryContext(chatSettings, targetChatId);
-            if (_linkedCtx) systemPrompt += _linkedCtx;
+            if (_linkedCtx) addPromptBlock('linked_memory', _linkedCtx);
         }
         if (friendsData[currentChatId]) {
             friendsData[currentChatId].chatSettings.lastChatTime = Date.now();
@@ -2909,6 +2917,7 @@ if (isTranslationEnabled === true) {
         } catch (e) {}
         return '';
     })();
+    if (_trPending) addPromptBlock('pending_actions', _trPending);
 
     const activePresetUserName = targetChatType === 'single'
         ? ((typeof personasMeta !== 'undefined' && currentPersonaId && personasMeta[currentPersonaId]) ? personasMeta[currentPersonaId].name : 'User')
@@ -2925,13 +2934,15 @@ if (isTranslationEnabled === true) {
         presetJailbreakMessages.push(makePresetMessage(applyPresetRegexScripts(activePreset.jailbreak, activePresetScripts)));
     }
 
+    const myBeforeHistoryBlocks = myPromptBlocks.map(b => ({ id: b.id, role: 'system', content: b.content }));
+    const myAfterHistoryBlocks = [];
     let finalMessages = [
         ...presetTopMessages,
-        { role: "system", content: systemPrompt + _trPending },
+        ...myBeforeHistoryBlocks.map(b => ({ role: b.role, content: b.content })),
         ...presetAfterCharMessages,
         ...contextMessages
     ];
-    
+
     // 注入 WorldBook after_char
     if (targetChatType === 'single' && typeof wbData !== 'undefined' && wbData.after_char) {
         finalMessages.push({ role: "system", content: parseMacros(wbData.after_char) });
@@ -2941,15 +2952,27 @@ if (isTranslationEnabled === true) {
     }
     // 【最关键的一步】：把“要求分段发微信、把动作放进innerVoice、输出JSON”的指令发给AI！
     if (targetChatType === 'single' && window._tempFormatPrompt) {
-        finalMessages.push({ role: "system", content: window._tempFormatPrompt });
-        
+        myAfterHistoryBlocks.push({ id: 'output_format', role: 'system', content: window._tempFormatPrompt });
+
         // 👇【保命补丁】强行把 AI 的注意力从 JSON 格式拉回到“角色扮演”上！模拟酒馆的 Post-History 锚点
         const charNameFallback = f.realName || '助手';
-        finalMessages.push({ 
-            role: "system", 
-            content: `[CRITICAL REMINDER] Format is important, but YOUR PERSONA IS THE ABSOLUTE PRIORITY. You MUST STRICTLY stay in character as ${charNameFallback}. Maintain your exact personality, tone, vocabulary, and worldview in the "chatResponse" array. Do NOT break character just to sound like a normal modern chatter.` 
+        myAfterHistoryBlocks.push({
+            id: 'critical_reminder',
+            role: 'system',
+            content: `[CRITICAL REMINDER] Format is important, but YOUR PERSONA IS THE ABSOLUTE PRIORITY. You MUST STRICTLY stay in character as ${charNameFallback}. Maintain your exact personality, tone, vocabulary, and worldview in the "chatResponse" array. Do NOT break character just to sound like a normal modern chatter.`
         });
+        finalMessages.push(...myAfterHistoryBlocks.map(b => ({ role: b.role, content: b.content })));
     }
+    window._lastPromptBlocks = [
+        ...presetTopMessages.map((_, i) => ({ id: `preset_top_${i + 1}`, slot: 'top' })),
+        ...myBeforeHistoryBlocks.map(b => ({ id: b.id, slot: 'before_history' })),
+        ...presetAfterCharMessages.map((_, i) => ({ id: `preset_after_char_${i + 1}`, slot: 'after_char' })),
+        ...contextMessages.map((_, i) => ({ id: `history_${i + 1}`, slot: 'history' })),
+        ...(targetChatType === 'single' && typeof wbData !== 'undefined' && wbData.after_char ? [{ id: 'worldbook_after_char', slot: 'after_history' }] : []),
+        ...presetAfterHistoryMessages.map((_, i) => ({ id: `preset_after_history_${i + 1}`, slot: 'after_history' })),
+        ...myAfterHistoryBlocks.map(b => ({ id: b.id, slot: 'after_history' })),
+        ...presetJailbreakMessages.map((_, i) => ({ id: `preset_jailbreak_${i + 1}`, slot: 'jailbreak' }))
+    ];
 
     if (userMessage && userMessage.trim() !== '') {
         finalMessages.push({ role: "user", content: userMessage });
