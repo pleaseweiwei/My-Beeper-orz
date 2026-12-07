@@ -58,26 +58,34 @@
         return 1;
     }
 
-      // 【核心】自动在屏幕空白处铺满透明占位格子，维持严格的 28 格(4x7)
+    // 每页容量：默认 4×7；页面可用 data-grid-rows 指定行数（主界面是 4×5）
+    function getPageCapacity(page) {
+        var rows = page && page.dataset ? parseInt(page.dataset.gridRows, 10) : 0;
+        if (!rows || rows < 1) rows = 7;
+        return 4 * rows;
+    }
+
+      // 【核心】自动在屏幕空白处铺满透明占位格子，维持每页的满格布局
     window.adjustEmptySlots = function() {
         document.querySelectorAll('.page.ds-flat').forEach(function(page) {
+            var capacity = getPageCapacity(page);
             var items = Array.from(page.children).filter(function(el) { return el.classList.contains('sortable-item'); });
             var totalArea = 0;
             items.forEach(function(el) { totalArea += getWidgetArea(el); });
 
-            // 如果面积超出28，删掉多余的透明格子
-            if (totalArea > 28) {
+            // 如果面积超出容量，删掉多余的透明格子
+            if (totalArea > capacity) {
                 var emptySlots = items.filter(function(el) { return el.classList.contains('ds-empty-slot'); }).reverse();
                 for (var i = 0; i < emptySlots.length; i++) {
-                    if (totalArea <= 28) break;
+                    if (totalArea <= capacity) break;
                     emptySlots[i].remove();
                     totalArea -= 1;
                 }
             }
 
-            // 如果面积不到28，补充透明格子
+            // 如果面积不到容量，补充透明格子
             var emptyCount = 0;
-            while (totalArea < 28) {
+            while (totalArea < capacity) {
                 var emptySlot = document.createElement('div');
                 emptySlot.className = 'ds-empty-slot widget-1x1 sortable-item';
                 emptySlot.dataset.sortId = 'empty-' + page.id + '-' + Date.now() + '-' + emptyCount;
@@ -441,7 +449,7 @@
         newPage.id = 'p' + newPageIdx;
         screen.appendChild(newPage);
         
-        // 铺满 28 个透明占位格
+        // 铺满 28 个透明占位格（4×7）
         for(var i=0; i<28; i++) {
             var emptySlot = document.createElement('div');
             emptySlot.className = 'ds-empty-slot widget-1x1 sortable-item';
@@ -893,8 +901,8 @@ window.createCustomWidget = function() {
             }
         });
         
-        // 每页最多28格，如果剩余空间够放，就放在这页
-        if (28 - totalUsed >= requiredArea) {
+        // 按每页容量判断剩余空间够不够放，就放在这页
+        if (getPageCapacity(pageNode) - totalUsed >= requiredArea) {
             targetPage = pageNode;
             break;
         }
@@ -1016,7 +1024,7 @@ window.addWidget = function(type, sizeClass) {
             }
         });
         
-        if (28 - totalUsed >= requiredArea) {
+        if (getPageCapacity(pageNode) - totalUsed >= requiredArea) {
             targetPage = pageNode;
             break;
         }

@@ -50,6 +50,18 @@
     align-content: start !important; 
 }
 
+/* 主界面：普通手机一样的 4 列 × 5 行，行高均分铺满屏幕 */
+.page.ds-flat#p1 {
+    grid-template-rows: repeat(5, minmax(0, 1fr)) !important;
+    grid-auto-rows: minmax(0, 1fr) !important;
+    align-content: stretch !important;
+}
+
+/* 行变高后，图标在格子里垂直居中，避免都堆在格子顶部 */
+.page.ds-flat#p1 > .app-cell {
+    justify-content: center;
+}
+
 .page.ds-flat > .sortable-item:not(.app-cell) {
     grid-column: 1 / -1; 
 }
