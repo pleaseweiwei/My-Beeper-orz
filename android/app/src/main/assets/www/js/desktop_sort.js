@@ -58,10 +58,10 @@
         return 1;
     }
 
-    // 每页容量：默认 4×7；页面可用 data-grid-rows 指定行数（主界面是 4×5）
+    // 每页容量：4 列 × 5 行 = 20 格；页面可用 data-grid-rows 覆盖行数
     function getPageCapacity(page) {
         var rows = page && page.dataset ? parseInt(page.dataset.gridRows, 10) : 0;
-        if (!rows || rows < 1) rows = 7;
+        if (!rows || rows < 1) rows = 5;
         return 4 * rows;
     }
 
@@ -449,8 +449,8 @@
         newPage.id = 'p' + newPageIdx;
         screen.appendChild(newPage);
         
-        // 铺满 28 个透明占位格（4×7）
-        for(var i=0; i<28; i++) {
+        // 铺满 20 个透明占位格（4×5）
+        for(var i=0; i<20; i++) {
             var emptySlot = document.createElement('div');
             emptySlot.className = 'ds-empty-slot widget-1x1 sortable-item';
             emptySlot.dataset.sortId = 'empty-' + newPage.id + '-' + Date.now() + '-' + i;

@@ -35,30 +35,23 @@
 .desktop-edit-mode .page.ds-flat {
     display: grid !important;
     grid-template-columns: repeat(4, 1fr) !important;
-    grid-template-rows: repeat(7, 75px) !important; /* 同步改为 7 行 */
-    grid-auto-rows: 75px !important; 
+    grid-template-rows: repeat(5, minmax(0, 1fr)) !important; /* 4 列 × 5 行，铺满屏幕 */
+    grid-auto-rows: minmax(0, 1fr) !important;
     gap: 8px 10px !important; /* 同步减小网格间隙 */
-    
+
     padding: var(--page-top-safe) 20px var(--page-bottom-safe) 20px !important;
-    
+
     width: 100%;
     max-width: 100%;
     margin: 0 auto;
     flex-shrink: 0;
     box-sizing: border-box;
     height: 100%;
-    align-content: start !important; 
-}
-
-/* 主界面：普通手机一样的 4 列 × 5 行，行高均分铺满屏幕 */
-.page.ds-flat#p1 {
-    grid-template-rows: repeat(5, minmax(0, 1fr)) !important;
-    grid-auto-rows: minmax(0, 1fr) !important;
     align-content: stretch !important;
 }
 
-/* 行变高后，图标在格子里垂直居中，避免都堆在格子顶部 */
-.page.ds-flat#p1 > .app-cell {
+/* 图标在格子里垂直居中，避免都堆在格子顶部 */
+.page.ds-flat > .app-cell {
     justify-content: center;
 }
 

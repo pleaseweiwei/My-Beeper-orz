@@ -103,12 +103,12 @@ body {
     scroll-snap-stop: always; 
     overflow-y: hidden;
     
-    /* === 改为 4x7 正方形网格 === */
+    /* === 4 列 × 5 行网格，行高均分铺满屏幕 === */
     display: grid;
     grid-template-columns: repeat(4, 1fr);
-    grid-template-rows: repeat(7, minmax(70px, 1fr)); /* 行高随屏幕高度均分，上下留白平衡，不再堆在顶部 */
+    grid-template-rows: repeat(5, minmax(0, 1fr));
     gap: 8px 10px; /* 减小网格间隙 */
-    align-content: start; 
+    align-content: stretch;
     position: relative;
 }
 
@@ -140,10 +140,22 @@ body {
     transform: none;
 }
 
-/* 第三页韩系组件：网格升为占四行，但保持原来三行(255px)的大小并垂直居中 */
+/* 第三页韩系组件：网格占三行，保持 255px 的视觉大小并垂直居中 */
 .page > .k-mood-board.sortable-item {
     height: 255px !important; /* 锁定原先的视觉高度 */
-    margin: auto !important; /* 在四行的网格空间内居中 */
+    margin: auto !important; /* 在三行的网格空间内居中 */
+}
+
+/* 4×5 网格下：拍立得照片墙在网格区域内垂直居中，避免堆在顶部 */
+.page > .photo-stack.sortable-item {
+    align-items: center;
+}
+
+/* 4×5 网格下：票据组件按内容高度显示并垂直居中，不再被拉成一长条 */
+.page > .receipt-widget.sortable-item {
+    height: auto !important;
+    max-height: 100%;
+    align-self: center;
 }
 
 
