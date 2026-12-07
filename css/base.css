@@ -103,10 +103,10 @@ body {
     scroll-snap-stop: always; 
     overflow-y: hidden;
     
-    /* === 4 列 × 5 行正方形网格，多余空间均分到行间距 === */
+    /* === 4 列 × 6 行正方形网格（苹果式），多余空间均分到行间距 === */
     display: grid;
     grid-template-columns: repeat(4, 1fr);
-    grid-template-rows: repeat(5, 76.25px);
+    grid-template-rows: repeat(6, 76.25px);
     gap: 8px 10px; /* 减小网格间隙 */
     align-content: space-evenly;
     position: relative;

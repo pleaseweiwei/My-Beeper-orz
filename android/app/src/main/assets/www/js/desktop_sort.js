@@ -58,10 +58,10 @@
         return 1;
     }
 
-    // 每页容量：4 列 × 5 行 = 20 格；页面可用 data-grid-rows 覆盖行数
+    // 每页容量：4 列 × 6 行 = 24 格；页面可用 data-grid-rows 覆盖行数
     function getPageCapacity(page) {
         var rows = page && page.dataset ? parseInt(page.dataset.gridRows, 10) : 0;
-        if (!rows || rows < 1) rows = 5;
+        if (!rows || rows < 1) rows = 6;
         return 4 * rows;
     }
 
@@ -449,8 +449,8 @@
         newPage.id = 'p' + newPageIdx;
         screen.appendChild(newPage);
         
-        // 铺满 20 个透明占位格（4×5）
-        for(var i=0; i<20; i++) {
+        // 铺满 24 个透明占位格（4×6）
+        for(var i=0; i<24; i++) {
             var emptySlot = document.createElement('div');
             emptySlot.className = 'ds-empty-slot widget-1x1 sortable-item';
             emptySlot.dataset.sortId = 'empty-' + newPage.id + '-' + Date.now() + '-' + i;
@@ -469,13 +469,12 @@
             ghostClass: 'sortable-ghost',
             dragClass: 'sortable-drag',
             fallbackOnBody: true,
-            swap: true,
-            swapClass: 'sortable-swap-highlight',
-            swapThreshold: 0.5,
+            // 苹果式拖拽：其它图标让位滑动，而不是两个互换
+            swap: false,
             onStart: function(e) {
                 if ('vibrate' in navigator) navigator.vibrate(50);
-                e.item.style.transform = 'scale(0.85)';
-                e.item.style.opacity = '0.8';
+                e.item.style.transform = 'scale(1.05)';
+                e.item.style.opacity = '0.9';
             },
             onMove: function (evt) { onDragMove(evt); },
             onEnd: function (e) {
@@ -532,13 +531,12 @@
                 ghostClass: 'sortable-ghost',
                 dragClass: 'sortable-drag',
                 fallbackOnBody: true,
-                swap: true,
-                swapClass: 'sortable-swap-highlight',
-                swapThreshold: 0.5,
+                // 苹果式拖拽：其它图标让位滑动，而不是两个互换
+                swap: false,
                 onStart: function(e) {
                     if ('vibrate' in navigator) navigator.vibrate(50);
-                    e.item.style.transform = 'scale(0.85)';
-                    e.item.style.opacity = '0.8';
+                    e.item.style.transform = 'scale(1.05)';
+                    e.item.style.opacity = '0.9';
                 },
                 onMove: function (evt) { onDragMove(evt); },
                 onEnd: function (e) {
@@ -561,23 +559,67 @@
         onDragMove(e);
     }
 
-    var longPressTimer = null, touchStartPos = null, LONG_PRESS_DURATION = 500, MOVE_THRESHOLD = 10, isLongPressTriggered = false, suppressNextClick = false;
+    var longPressTimer = null, touchStartPos = null, LONG_PRESS_DURATION = 450, MOVE_THRESHOLD = 10, isLongPressTriggered = false, suppressNextClick = false;
+    var pressTarget = null, pressTouchId = 0, lastTouchPos = null, pressPointerId = 1;
+
+    // 苹果式：长按进入编辑模式后，不松手就能直接拖动
+    function startDragFromLongPress() {
+        if (!pressTarget || !pressTarget.isConnected || !pressTarget.classList.contains('sortable-item')) return;
+        if (!lastTouchPos) return;
+        try {
+            // Sortable 在新版浏览器里监听的是 pointerdown
+            if (window.PointerEvent) {
+                var pe = new PointerEvent('pointerdown', {
+                    pointerId: pressPointerId || 1,
+                    pointerType: 'touch',
+                    isPrimary: true,
+                    clientX: lastTouchPos.x,
+                    clientY: lastTouchPos.y,
+                    button: 0,
+                    buttons: 1,
+                    bubbles: true,
+                    cancelable: true
+                });
+                pressTarget.dispatchEvent(pe);
+                return;
+            }
+            var touch = new Touch({
+                identifier: pressTouchId,
+                target: pressTarget,
+                clientX: lastTouchPos.x,
+                clientY: lastTouchPos.y
+            });
+            var evt = new TouchEvent('touchstart', {
+                touches: [touch], targetTouches: [touch], changedTouches: [touch],
+                bubbles: true, cancelable: true
+            });
+            pressTarget.dispatchEvent(evt);
+        } catch (err) {
+            // 不支持时退化为松手后再按一次拖动
+        }
+    }
+
     function onPointerDown(e) {
         var page = e.target.closest('.page');
         if (!page || editMode || e.target.closest('input, textarea, select, [contenteditable="true"]')) return;
         suppressNextClick = false;
         var touch = e.touches ? e.touches[0] : e;
         touchStartPos = { x: touch.clientX, y: touch.clientY };
+        lastTouchPos = { x: touch.clientX, y: touch.clientY };
+        pressTouchId = touch.identifier || 0;
+        pressTarget = e.target.closest('.sortable-item');
         longPressTimer = setTimeout(function () {
             isLongPressTriggered = true;
             suppressNextClick = true;
             enterEditMode();
             if (navigator.vibrate) navigator.vibrate(30);
+            startDragFromLongPress();
         }, LONG_PRESS_DURATION);
     }
     function onPointerMove(e) {
-        if (!longPressTimer || !touchStartPos) return;
         var touch = e.touches ? e.touches[0] : e;
+        lastTouchPos = { x: touch.clientX, y: touch.clientY };
+        if (!longPressTimer || !touchStartPos) return;
         var dx = Math.abs(touch.clientX - touchStartPos.x);
         var dy = Math.abs(touch.clientY - touchStartPos.y);
         if (dx > MOVE_THRESHOLD || dy > MOVE_THRESHOLD) { clearTimeout(longPressTimer); longPressTimer = null; }
@@ -586,6 +628,7 @@
         if (longPressTimer) { clearTimeout(longPressTimer); longPressTimer = null; }
         if (isLongPressTriggered) { suppressNextClick = true; isLongPressTriggered = false; e.preventDefault(); e.stopPropagation(); }
         touchStartPos = null;
+        pressTarget = null;
     }
     function onGlobalClick(e) {
         if (suppressNextClick) { suppressNextClick = false; e.preventDefault(); e.stopPropagation(); return; }
@@ -609,6 +652,7 @@
         var phone = document.querySelector('.phone');
         if (!phone) return;
         phone.addEventListener('touchstart', onPointerDown, { passive: true });
+        phone.addEventListener('pointerdown', function (e) { pressPointerId = e.pointerId; }, { passive: true });
         phone.addEventListener('touchmove', onPointerMove, { passive: true });
         phone.addEventListener('touchend', onPointerUp, { passive: true });
         phone.addEventListener('touchcancel', onPointerUp, { passive: true });
