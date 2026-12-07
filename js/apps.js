@@ -1436,6 +1436,27 @@ function applyPresetMacros(text, charName, userName) {
         .replace(/{{user}}/gi, userName || '{{user}}');
 }
 
+function applyPresetRegexScripts(text, scripts) {
+    let result = String(text || '');
+    if (!Array.isArray(scripts)) return result;
+
+    for (const script of scripts) {
+        if (!script || !script.regex) continue;
+        try {
+            const flags = typeof script.flags === 'string' && script.flags ? script.flags : 'g';
+            const regex = new RegExp(script.regex, flags);
+            if (regex.global || regex.sticky) regex.lastIndex = 0;
+            let replacement = String(script.replace ?? '')
+                .replace(/\{\{match\}\}/gi, () => '$&')
+                .replace(/\$0/g, () => '$&');
+            result = result.replace(regex, replacement);
+        } catch (_) {
+            // 单条坏正则跳过，避免整次聊天失败
+        }
+    }
+    return result;
+}
+
 function loadGenerationPresetsToUI() {
     const select = document.getElementById('generation-preset-select');
     if (!select) return;
@@ -1511,6 +1532,7 @@ window.clearActiveGenerationPreset = function() {
 window.getActiveGenerationPreset = getActiveGenerationPreset;
 window.getEnabledPresetPromptText = getEnabledPresetPromptText;
 window.getGenerationPayloadParams = getGenerationPayloadParams;
+window.applyPresetRegexScripts = applyPresetRegexScripts;
 
 /* =========================================
    Settings Panel · Section Collapse Toggle
@@ -2549,8 +2571,9 @@ async function sendMessageToAI(userMessage) {
 
     const settings = JSON.parse(settingsJSON);
     const activePreset = getActiveGenerationPreset();
-    const activePresetText = getEnabledPresetPromptText(activePreset);
-    const activePresetJailbreak = activePreset && activePreset.jailbreak ? activePreset.jailbreak : '';
+    const activePresetScripts = activePreset && Array.isArray(activePreset.regexScripts) ? activePreset.regexScripts : [];
+    const activePresetText = applyPresetRegexScripts(getEnabledPresetPromptText(activePreset), activePresetScripts);
+    const activePresetJailbreak = activePreset && activePreset.jailbreak ? applyPresetRegexScripts(activePreset.jailbreak, activePresetScripts) : '';
     
     // 显示 loading 动画
     const loadingId = 'loading-' + Date.now();
@@ -2951,6 +2974,8 @@ if (isTranslationEnabled === true) {
         if (typeof checkForVideoCallRequest === 'function') {
             aiReply = checkForVideoCallRequest(aiReply, currentChatId);
         }
+
+        aiReply = applyPresetRegexScripts(aiReply, activePresetScripts);
 
         // === 处理返回结果 ===
         if (targetChatType === 'group') {
