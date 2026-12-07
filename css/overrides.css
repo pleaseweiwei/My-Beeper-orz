@@ -2434,8 +2434,8 @@ body[data-desktop-mode="night"] .pay-silver-card::after { display: none !importa
 body[data-desktop-mode="night"] .job-k-icon { background: #2a2b33 !important; }
 body[data-desktop-mode="night"] #btn-ai-wealth { background: #2a2b33 !important; color: #e6e6eb !important; }
 
-/* 桌面小组件：夜间统一深色（用户自定义壁纸组件、图标格子不动） */
-body[data-desktop-mode="night"] .page [class*="widget"]:not(.custom-widget):not(.app-cell) {
+/* 桌面小组件：夜间只给「本来就是卡片」的组件深色底，透明组件保持透明（不再有黑框） */
+body[data-desktop-mode="night"] .page :is(.music-widget,.memo-widget,.receipt-widget,.k-mood-board):not(.custom-widget) {
     background: rgba(36,37,44,.94) !important;
     background-image: none !important;
     color: #ececf0;
@@ -2443,6 +2443,21 @@ body[data-desktop-mode="night"] .page [class*="widget"]:not(.custom-widget):not(
 body[data-desktop-mode="night"] .page [class*="widget"]:not(.custom-widget):not(.app-cell) :is(div,span,p,h1,h2,h3,h4,i,small,b) {
     color: #e6e6eb !important;
 }
+/* 拍立得相纸白边 → 深色边框 */
+body[data-desktop-mode="night"] .photo-stack .stack-item {
+    background: #2a2b33 !important;
+    border-color: rgba(255,255,255,.08) !important;
+}
+/* 聊天 + 面板 / 表情面板（chatLayer 在 wechatApp 外） */
+body[data-desktop-mode="night"] #chatLayer .chat-panel {
+    background: #1e1f26 !important;
+    border-color: rgba(255,255,255,.08) !important;
+}
+body[data-desktop-mode="night"] #chatLayer .plus-icon {
+    background: #2a2b33 !important;
+}
+body[data-desktop-mode="night"] #chatLayer .plus-icon i:not([style*="color"]) { color: #e6e6eb; }
+body[data-desktop-mode="night"] #chatLayer .plus-item span { color: #e6e6eb; }
 /* 桌面图标：内联写了白底的图标也压暗 */
 body[data-desktop-mode="night"] .app-cell .icon-box[style*="background"] {
     background: rgba(255,255,255,var(--desktop-icon-opacity,.55)) !important;
@@ -2487,6 +2502,17 @@ body[data-desktop-mode="night"] #forumApp [class*="topbar"] {
 }
 body[data-desktop-mode="night"] #forumApp :is(div,span,p,h1,h2,h3,button) { color: #e6e6eb; }
 body[data-desktop-mode="night"] #forumApp i { color: #cfcfd6; }
+
+/* LIVE（DISCOVER 直播/帖子）：顶条、底部导航 */
+body[data-desktop-mode="night"] #liveApp [class*="nav"],
+body[data-desktop-mode="night"] #liveApp [class*="header"],
+body[data-desktop-mode="night"] #liveApp [class*="top"] {
+    background: #1e1f26 !important;
+    background-image: none !important;
+    color: #e6e6eb;
+}
+body[data-desktop-mode="night"] #liveApp :is(div,span,p,h1,h2,h3,button) { color: #e6e6eb; }
+body[data-desktop-mode="night"] #liveApp i { color: #cfcfd6; }
 
 /* 地图：未激活视图必须隐藏（原bug：两个视图同时显示，夜间会叠出白底和双标题） */
 #mapApp .map-view:not(.active) { display: none !important; }

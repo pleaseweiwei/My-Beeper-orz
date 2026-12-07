@@ -1696,6 +1696,18 @@
                                 <option value="night">夜间版</option>
                             </select>
                         </div>
+                        <div class="stg-toggle-row">
+                            <div class="stg-tr-title">自动切换（到点变黑/变白）</div>
+                            <label class="switch" style="margin:0;"><input type="checkbox" id="desktop-auto-toggle" onchange="setDesktopAppearance({auto:this.checked})"><span class="slider round"></span></label>
+                        </div>
+                        <div class="form-group stg-flex-row">
+                            <label>夜间开始时间</label>
+                            <input type="time" id="desktop-night-start" value="19:00" style="width:110px;" onchange="setDesktopAppearance({nightStart:this.value})">
+                        </div>
+                        <div class="form-group stg-flex-row">
+                            <label>白天开始时间</label>
+                            <input type="time" id="desktop-day-start" value="07:00" style="width:110px;" onchange="setDesktopAppearance({dayStart:this.value})">
+                        </div>
                         <div class="form-group">
                             <label style="display:flex; justify-content:space-between; margin-bottom:8px;">
                                 <span>图标透明度</span>

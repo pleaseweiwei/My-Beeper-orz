@@ -762,7 +762,20 @@ function applyDesktopAppearance() {
     if (!phone) return;
     const theme = JSON.parse(localStorage.getItem(THEME_KEY) || '{}');
     const d = theme.desktop || {};
-    const mode = d.mode === 'night' ? 'night' : 'day';
+    let mode = d.mode === 'night' ? 'night' : 'day';
+    // 自动切换：按「夜间开始 / 白天开始」判断当前该用哪套（可跨零点）
+    if (d.auto) {
+        const toMin = s => { const p = String(s || '').split(':'); return (parseInt(p[0], 10) || 0) * 60 + (parseInt(p[1], 10) || 0); };
+        const now = new Date();
+        const cur = now.getHours() * 60 + now.getMinutes();
+        const n = toMin(d.nightStart || '19:00');
+        const ds = toMin(d.dayStart || '07:00');
+        let night;
+        if (n === ds) night = mode === 'night';
+        else if (n > ds) night = (cur >= n || cur < ds);
+        else night = (cur >= n && cur < ds);
+        mode = night ? 'night' : 'day';
+    }
     phone.dataset.desktopMode = mode;
     document.body.dataset.desktopMode = mode; // Dock 在 .phone 外，也要跟着变
 
@@ -802,14 +815,30 @@ function applyDesktopAppearance() {
     if (ic && d.iconColor) ic.value = d.iconColor;
     const lc = document.getElementById('desktop-label-color');
     if (lc && d.labelColor) lc.value = d.labelColor;
+    const autoToggle = document.getElementById('desktop-auto-toggle');
+    if (autoToggle) autoToggle.checked = !!d.auto;
+    const nsInput = document.getElementById('desktop-night-start');
+    if (nsInput) nsInput.value = d.nightStart || '19:00';
+    const dsInput = document.getElementById('desktop-day-start');
+    if (dsInput) dsInput.value = d.dayStart || '07:00';
 }
 
 function setDesktopAppearance(patch) {
     const theme = JSON.parse(localStorage.getItem(THEME_KEY) || '{}');
     theme.desktop = Object.assign({}, theme.desktop, patch);
+    // 手动选择日间/夜间时，关闭自动切换
+    if (patch.mode) theme.desktop.auto = false;
     localStorage.setItem(THEME_KEY, JSON.stringify(theme));
     applyDesktopAppearance();
 }
+
+// 自动切换开启时，每 30 秒检查一次是否到点
+setInterval(function() {
+    try {
+        const t = JSON.parse(localStorage.getItem(THEME_KEY) || '{}');
+        if (t.desktop && t.desktop.auto) applyDesktopAppearance();
+    } catch (e) { }
+}, 30000);
 
 function initThemeSettings() {
     const savedTheme = JSON.parse(localStorage.getItem(THEME_KEY) || '{}');
