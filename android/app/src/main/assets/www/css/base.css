@@ -103,12 +103,12 @@ body {
     scroll-snap-stop: always; 
     overflow-y: hidden;
     
-    /* === 4 列 × 5 行网格，行高均分铺满屏幕 === */
+    /* === 4 列 × 5 行正方形网格，多余空间均分到行间距 === */
     display: grid;
     grid-template-columns: repeat(4, 1fr);
-    grid-template-rows: repeat(5, minmax(0, 1fr));
+    grid-template-rows: repeat(5, 76.25px);
     gap: 8px 10px; /* 减小网格间隙 */
-    align-content: stretch;
+    align-content: space-evenly;
     position: relative;
 }
 
@@ -125,24 +125,22 @@ body {
     transform-origin: left center;
 }
 
-/* 第一页音乐组件：网格依然占两行，但视觉上改窄并垂直居中 */
+/* 音乐组件：只占 1 行正方形格子，内部整体缩小一号 */
 .page > .music-widget.sortable-item {
-    height: 125px !important; /* 降低高度使其变窄 */
-    margin: -10px auto auto auto !important; /* 在两行的网格空间内偏上对齐，再往上一点 */
-    transform: scale(0.98);
-    transform-origin: center top; /* 修改变换原点 */
-}
-
-/* 主界面 4×5：音乐组件只占 1 行，铺满该行 */
-.page#p1 > .music-widget.sortable-item {
     height: 100% !important;
     margin: 0 !important;
     transform: none;
+    padding: 8px 12px;
+    gap: 12px;
 }
+.page > .music-widget .vinyl-record { width: 44px; height: 44px; }
+.page > .music-widget .vinyl-inner { width: 18px; height: 18px; }
+.page > .music-widget .music-title { font-size: calc(15px * var(--font-scale)); }
+.page > .music-widget .wave-box { display: none; }
 
-/* 第三页韩系组件：网格占三行，保持 255px 的视觉大小并垂直居中 */
+/* 第三页韩系组件：网格占三行，填满该网格区域并垂直居中 */
 .page > .k-mood-board.sortable-item {
-    height: 255px !important; /* 锁定原先的视觉高度 */
+    height: 100% !important;
     margin: auto !important; /* 在三行的网格空间内居中 */
 }
 
