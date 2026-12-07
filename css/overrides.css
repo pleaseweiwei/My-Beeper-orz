@@ -2322,8 +2322,7 @@ body[data-desktop-mode="night"] #loveSpaceApp .pay-sub-page {
     background: #15161b !important;
     color: #ececf0;
 }
-/* 内联浅色描边统一改暗 */
-body[data-desktop-mode="night"] [style*="border"][style*="#eee"],
+/* 内联浅色描边统一改暗 */body[data-desktop-mode="night"] [style*="border"][style*="#eee"],
 body[data-desktop-mode="night"] [style*="border"][style*="#ebe"],
 body[data-desktop-mode="night"] [style*="border"][style*="#ddd"] {
     border-color: rgba(255,255,255,.1) !important;
@@ -2470,6 +2469,46 @@ body[data-desktop-mode="night"] .page :is(.k-cd-player,.k-polaroid,.k-photo-fram
 body[data-desktop-mode="night"] .page .k-disc-center { background: #15161b !important; }
 body[data-desktop-mode="night"] .page .k-tape { background: rgba(255,255,255,.18) !important; }
 body[data-desktop-mode="night"] .page .custom-widget :is(div,span,p) { color: #e6e6eb !important; }
+
+/* ============================================================
+   夜间：聊天设置页 / 线下模式 / 收藏夹（补齐）
+   ============================================================ */
+body[data-desktop-mode="night"] .chat-settings-page-view :is([class*="header"],[class*="body"],[class*="content"],[class*="container"],[class*="wrapper"],[class*="select"],[class*="tab"],[class*="list"],[class*="panel"],[class*="section"],[class*="view"],[class*="box"],[class*="row"],[class*="setup"],[class*="item"],[class*="group"],[class*="main"],[class*="area"]),
+body[data-desktop-mode="night"] .offline-mode-view :is([class*="header"],[class*="body"],[class*="content"],[class*="container"],[class*="wrapper"],[class*="select"],[class*="tab"],[class*="list"],[class*="panel"],[class*="section"],[class*="view"],[class*="box"],[class*="row"],[class*="setup"],[class*="item"],[class*="group"],[class*="main"],[class*="area"]) {
+    background-color: transparent !important;
+    background-image: none !important;
+}
+body[data-desktop-mode="night"] .chat-settings-page-view [class*="card"],
+body[data-desktop-mode="night"] .offline-mode-view [class*="card"] {
+    background-color: #24252c !important;
+    background-image: none !important;
+    color: #e6e6eb;
+}
+body[data-desktop-mode="night"] .chat-settings-page-view :is(div,span,p,a,li,button,label),
+body[data-desktop-mode="night"] .offline-mode-view :is(div,span,p,a,li,button,label) { color: #e6e6eb; }
+body[data-desktop-mode="night"] .chat-settings-page-view i,
+body[data-desktop-mode="night"] .offline-mode-view i { color: #cfcfd6; }
+body[data-desktop-mode="night"] .chat-settings-page-view button,
+body[data-desktop-mode="night"] .offline-mode-view button {
+    background-color: #2a2b33;
+    color: #ececf0;
+    border-color: rgba(255,255,255,.12);
+}
+body[data-desktop-mode="night"] .chat-settings-page-view :is(input,textarea,select),
+body[data-desktop-mode="night"] .offline-mode-view :is(input,textarea,select) {
+    background-color: #2a2b33 !important;
+    color: #ececf0 !important;
+    border-color: rgba(255,255,255,.12) !important;
+}
+/* 线下模式底部设置弹层保持深色卡片（不要被透明规则吃掉） */
+body[data-desktop-mode="night"] #offlineModeView .offline-settings-modal {
+    background: #1e1f26 !important;
+    color: #ececf0;
+}
+/* 收藏夹：搜索横带 / 编辑按钮（原文件用 id 选择器写了白底） */
+body[data-desktop-mode="night"] #favoritesApp .fav-search-wrap { background: #15161b !important; }
+body[data-desktop-mode="night"] #favoritesApp .fav-search-bar { background: #2a2b33 !important; }
+body[data-desktop-mode="night"] #favoritesApp .fav-edit-action { background: #2a2b33 !important; color: #e6e6eb !important; }
 /* 桌面图标：内联写了白底的图标也压暗 */
 body[data-desktop-mode="night"] .app-cell .icon-box[style*="background"] {
     background: rgba(255,255,255,var(--desktop-icon-opacity,.55)) !important;
