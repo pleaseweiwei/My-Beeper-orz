@@ -2434,13 +2434,13 @@ body[data-desktop-mode="night"] .pay-silver-card::after { display: none !importa
 body[data-desktop-mode="night"] .job-k-icon { background: #2a2b33 !important; }
 body[data-desktop-mode="night"] #btn-ai-wealth { background: #2a2b33 !important; color: #e6e6eb !important; }
 
-/* 桌面小组件：夜间统一深色（用户自定义壁纸组件不动） */
-body[data-desktop-mode="night"] .page [class*="widget"]:not(.custom-widget) {
+/* 桌面小组件：夜间统一深色（用户自定义壁纸组件、图标格子不动） */
+body[data-desktop-mode="night"] .page [class*="widget"]:not(.custom-widget):not(.app-cell) {
     background: rgba(36,37,44,.94) !important;
     background-image: none !important;
     color: #ececf0;
 }
-body[data-desktop-mode="night"] .page [class*="widget"]:not(.custom-widget) :is(div,span,p,h1,h2,h3,h4,i,small,b) {
+body[data-desktop-mode="night"] .page [class*="widget"]:not(.custom-widget):not(.app-cell) :is(div,span,p,h1,h2,h3,h4,i,small,b) {
     color: #e6e6eb !important;
 }
 /* 桌面图标：内联写了白底的图标也压暗 */
@@ -2487,6 +2487,15 @@ body[data-desktop-mode="night"] #forumApp [class*="topbar"] {
 }
 body[data-desktop-mode="night"] #forumApp :is(div,span,p,h1,h2,h3,button) { color: #e6e6eb; }
 body[data-desktop-mode="night"] #forumApp i { color: #cfcfd6; }
+
+/* 地图：未激活视图必须隐藏（原bug：两个视图同时显示，夜间会叠出白底和双标题） */
+#mapApp .map-view:not(.active) { display: none !important; }
+body[data-desktop-mode="night"] #mapApp .map-view { background: #15161b !important; }
+body[data-desktop-mode="night"] #mapApp #map-sidebar { background: rgba(30,31,38,.97) !important; }
+body[data-desktop-mode="night"] #mapApp .modal-box,
+body[data-desktop-mode="night"] #mapApp .modal-header,
+body[data-desktop-mode="night"] #mapApp .modal-footer { background: #24252c !important; }
+body[data-desktop-mode="night"] #mapApp .modal-overlay { background: rgba(0,0,0,.6) !important; }
 
 /* 内联深色文字统一提亮 */
 body[data-desktop-mode="night"] [style*="color:#000"],
