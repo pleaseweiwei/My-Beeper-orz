@@ -125,18 +125,29 @@ body {
     transform-origin: left center;
 }
 
-/* 音乐组件：占 2 行，恢复正常大小（唱片 + 音波都保留） */
+/* 音乐组件：占 2 行但卡片本身略小一圈、居中，内部文字间距拉开 */
 .page > .music-widget.sortable-item {
-    height: 100% !important;
+    height: 84% !important;
+    width: calc(100% - 8px);
+    align-self: center;
+    justify-self: center;
     margin: 0 !important;
     transform: none;
     padding: 14px 18px;
     gap: 16px;
 }
-.page > .music-widget .vinyl-record { width: 96px; height: 96px; }
-.page > .music-widget .vinyl-inner { width: 40px; height: 40px; }
+.page > .music-widget .music-info {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    height: 100%;
+    gap: 7px;
+}
+.page > .music-widget .vinyl-record { width: 88px; height: 88px; }
+.page > .music-widget .vinyl-inner { width: 36px; height: 36px; }
 .page > .music-widget .music-title { font-size: calc(19px * var(--font-scale)); }
-.page > .music-widget .wave-box { display: flex; }
+.page > .music-widget .music-artist { margin-top: 2px; }
+.page > .music-widget .wave-box { display: flex; margin-top: 6px; }
 
 /* 第三页韩系组件：网格占三行，填满该网格区域并垂直居中 */
 .page > .k-mood-board.sortable-item {

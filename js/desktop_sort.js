@@ -474,6 +474,7 @@
             onStart: function(e) {
                 if ('vibrate' in navigator) navigator.vibrate(50);
                 e.item.style.transform = 'scale(1.05)';
+                dragSnapshot = { page: e.from, items: Array.from(e.from.children) };
                 e.item.style.opacity = '0.9';
             },
             onMove: function (evt) { onDragMove(evt); },
@@ -481,7 +482,8 @@
                 e.item.style.transform = '';
                 e.item.style.opacity = '';
                 stopEdgeScroll();
-                window.adjustEmptySlots(); 
+                if (revertIfDroppedBelowGrid(e)) { window.adjustEmptySlots(); cleanupEmptyPages(); return; }
+                window.adjustEmptySlots();
                 cleanupEmptyPages(); // 结束时清理空页
                 saveOrder();
             }
@@ -512,6 +514,39 @@
         }
     }
 
+    // 拖拽开始时的 DOM 顺序快照，用于「拖到网格外还原」
+    var dragSnapshot = null;
+
+    // 拖到网格下沿之外的空白区：不接收，按拖拽前的顺序还原
+    function revertIfDroppedBelowGrid(e) {
+        try {
+            var oe = e.originalEvent;
+            var y = null;
+            if (oe) {
+                if (oe.changedTouches && oe.changedTouches.length) y = oe.changedTouches[0].clientY;
+                else if (typeof oe.clientY === 'number' && oe.clientY > 0) y = oe.clientY;
+            }
+            if (y == null) return false;
+            var page = e.to;
+            if (!page || !page.classList || !page.classList.contains('page')) return false;
+            var cs = getComputedStyle(page);
+            var padTop = parseFloat(cs.paddingTop) || 0;
+            var padBottom = parseFloat(cs.paddingBottom) || 0;
+            var rowH = (page.clientWidth - 40 - 36) / 4; // 4 列、列距 12、左右 padding 各 20
+            if (rowH <= 0) return false;
+            var rows = getPageCapacity(page) / 4;
+            var totalH = rowH * rows + 12 * (rows - 1);
+            var free = page.clientHeight - padTop - padBottom - totalH;
+            var rect = page.getBoundingClientRect();
+            var gridBottom = rect.top + padTop + Math.max(free / 2, 0) + totalH;
+            if (y > gridBottom + 6 && dragSnapshot && dragSnapshot.page === e.to) {
+                dragSnapshot.items.forEach(function (el) { dragSnapshot.page.appendChild(el); });
+                return true;
+            }
+        } catch (err) { }
+        return false;
+    }
+
     function stopEdgeScroll() {
         if (edgeScrollTimer) { clearTimeout(edgeScrollTimer); edgeScrollTimer = null; }
         if (leftIndicator) leftIndicator.classList.remove('active');
@@ -536,6 +571,7 @@
                 onStart: function(e) {
                     if ('vibrate' in navigator) navigator.vibrate(50);
                     e.item.style.transform = 'scale(1.05)';
+                dragSnapshot = { page: e.from, items: Array.from(e.from.children) };
                     e.item.style.opacity = '0.9';
                 },
                 onMove: function (evt) { onDragMove(evt); },
@@ -543,6 +579,7 @@
                     e.item.style.transform = '';
                     e.item.style.opacity = '';
                     stopEdgeScroll();
+                    if (revertIfDroppedBelowGrid(e)) { window.adjustEmptySlots(); cleanupEmptyPages(); return; }
                     window.adjustEmptySlots(); // 拖完计算是否需要补格子
                     cleanupEmptyPages();
                     saveOrder();
