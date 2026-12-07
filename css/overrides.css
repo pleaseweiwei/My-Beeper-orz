@@ -2256,6 +2256,22 @@ body[data-desktop-mode="night"] .chat-messages { background: transparent !import
 body[data-desktop-mode="night"] [style*="background"][style*="#fff"],
 body[data-desktop-mode="night"] [style*="background"][style*="#FFF"],
 body[data-desktop-mode="night"] [style*="background"][style*="white"],
+body[data-desktop-mode="night"] [style*="background"][style*="#e0"],
+body[data-desktop-mode="night"] [style*="background"][style*="#e1"],
+body[data-desktop-mode="night"] [style*="background"][style*="#e2"],
+body[data-desktop-mode="night"] [style*="background"][style*="#e3"],
+body[data-desktop-mode="night"] [style*="background"][style*="#e4"],
+body[data-desktop-mode="night"] [style*="background"][style*="#e5"],
+body[data-desktop-mode="night"] [style*="background"][style*="#e6"],
+body[data-desktop-mode="night"] [style*="background"][style*="#e7"],
+body[data-desktop-mode="night"] [style*="background"][style*="#e8"],
+body[data-desktop-mode="night"] [style*="background"][style*="#e9"],
+body[data-desktop-mode="night"] [style*="background"][style*="#ea"],
+body[data-desktop-mode="night"] [style*="background"][style*="#eb"],
+body[data-desktop-mode="night"] [style*="background"][style*="#ec"],
+body[data-desktop-mode="night"] [style*="background"][style*="#ed"],
+body[data-desktop-mode="night"] [style*="background"][style*="#ee"],
+body[data-desktop-mode="night"] [style*="background"][style*="#ef"],
 body[data-desktop-mode="night"] [style*="background"][style*="#f0"],
 body[data-desktop-mode="night"] [style*="background"][style*="#f1"],
 body[data-desktop-mode="night"] [style*="background"][style*="#f2"],
@@ -2330,3 +2346,90 @@ body[data-desktop-mode="night"] .app-fullscreen-view h1,
 body[data-desktop-mode="night"] .app-fullscreen-view h2,
 body[data-desktop-mode="night"] .app-fullscreen-view h3,
 body[data-desktop-mode="night"] .app-fullscreen-view h4 { color: #ececf0; }
+
+/* ============================================================
+   夜间·彻底版：所有全屏应用统一深色
+   容器压暗(important) / 文字提亮(非important，内联彩色保留)
+   ============================================================ */
+body[data-desktop-mode="night"] .app-fullscreen-view,
+body[data-desktop-mode="night"] .pay-sub-page {
+    background: #15161b !important;
+    color: #ececf0;
+}
+/* 内部各种白色布局容器改为透明，让深色底透出来 */
+body[data-desktop-mode="night"] .app-fullscreen-view [class*="header"],
+body[data-desktop-mode="night"] .app-fullscreen-view [class*="body"],
+body[data-desktop-mode="night"] .app-fullscreen-view [class*="content"],
+body[data-desktop-mode="night"] .app-fullscreen-view [class*="container"],
+body[data-desktop-mode="night"] .app-fullscreen-view [class*="wrapper"],
+body[data-desktop-mode="night"] .app-fullscreen-view [class*="select"],
+body[data-desktop-mode="night"] .app-fullscreen-view [class*="tab"],
+body[data-desktop-mode="night"] .app-fullscreen-view [class*="list"],
+body[data-desktop-mode="night"] .app-fullscreen-view [class*="panel"],
+body[data-desktop-mode="night"] .app-fullscreen-view [class*="section"],
+body[data-desktop-mode="night"] .app-fullscreen-view [class*="view"],
+body[data-desktop-mode="night"] .app-fullscreen-view [class*="box"],
+body[data-desktop-mode="night"] .app-fullscreen-view [class*="row"],
+body[data-desktop-mode="night"] .app-fullscreen-view [class*="setup"],
+body[data-desktop-mode="night"] .app-fullscreen-view [class*="item"],
+body[data-desktop-mode="night"] .app-fullscreen-view [class*="group"],
+body[data-desktop-mode="night"] .app-fullscreen-view [class*="main"],
+body[data-desktop-mode="night"] .app-fullscreen-view [class*="area"],
+body[data-desktop-mode="night"] .pay-sub-page [class*="header"],
+body[data-desktop-mode="night"] .pay-sub-page [class*="content"] {
+    background-color: transparent !important;
+    background-image: none !important;
+}
+/* 文字统一提亮（不写 important，内联彩色文字/图标保留原色） */
+body[data-desktop-mode="night"] .app-fullscreen-view div,
+body[data-desktop-mode="night"] .app-fullscreen-view span,
+body[data-desktop-mode="night"] .app-fullscreen-view p,
+body[data-desktop-mode="night"] .app-fullscreen-view a,
+body[data-desktop-mode="night"] .app-fullscreen-view li,
+body[data-desktop-mode="night"] .app-fullscreen-view button,
+body[data-desktop-mode="night"] .pay-sub-page div,
+body[data-desktop-mode="night"] .pay-sub-page span,
+body[data-desktop-mode="night"] .pay-sub-page p,
+body[data-desktop-mode="night"] .pay-sub-page button {
+    color: #e6e6eb;
+}
+body[data-desktop-mode="night"] .app-fullscreen-view i,
+body[data-desktop-mode="night"] .pay-sub-page i { color: #cfcfd6; }
+/* 按钮 / 标签 / 输入框 */
+body[data-desktop-mode="night"] .app-fullscreen-view button,
+body[data-desktop-mode="night"] .pay-sub-page button { background-color: #2a2b33; }
+body[data-desktop-mode="night"] .app-fullscreen-view [class*="chip"],
+body[data-desktop-mode="night"] .app-fullscreen-view [class*="tag"],
+body[data-desktop-mode="night"] .app-fullscreen-view [class*="badge"],
+body[data-desktop-mode="night"] .app-fullscreen-view [class*="pill"],
+body[data-desktop-mode="night"] .app-fullscreen-view [class*="cat"],
+body[data-desktop-mode="night"] .app-fullscreen-view [class*="filter"],
+body[data-desktop-mode="night"] .app-fullscreen-view [class*="btn"],
+body[data-desktop-mode="night"] .pay-sub-page [class*="chip"],
+body[data-desktop-mode="night"] .pay-sub-page [class*="tag"],
+body[data-desktop-mode="night"] .pay-sub-page [class*="btn"] {
+    background-color: #2a2b33 !important;
+    color: #e6e6eb;
+}
+body[data-desktop-mode="night"] .app-fullscreen-view input,
+body[data-desktop-mode="night"] .app-fullscreen-view select,
+body[data-desktop-mode="night"] .app-fullscreen-view textarea,
+body[data-desktop-mode="night"] .pay-sub-page input,
+body[data-desktop-mode="night"] .pay-sub-page select,
+body[data-desktop-mode="night"] .pay-sub-page textarea {
+    background-color: #2a2b33;
+    color: #e6e6eb;
+    border-color: rgba(255,255,255,.1);
+}
+/* 封面：只压暗底色，保留真实封面图 */
+body[data-desktop-mode="night"] .app-fullscreen-view [class*="cover"] { background-color: #2a2b33; }
+/* 分割线 */
+body[data-desktop-mode="night"] .app-fullscreen-view hr,
+body[data-desktop-mode="night"] .pay-sub-page hr { border-color: rgba(255,255,255,.12); }
+body[data-desktop-mode="night"] .app-fullscreen-view [class*="divider"],
+body[data-desktop-mode="night"] .pay-sub-page [class*="divider"] { background: rgba(255,255,255,.12) !important; }
+/* 零钱卡片装饰渐变、图标底、AI 按钮 */
+body[data-desktop-mode="night"] .pay-korean-card::after,
+body[data-desktop-mode="night"] .pay-silver-card::after { display: none !important; }
+body[data-desktop-mode="night"] .job-k-icon { background: #2a2b33 !important; }
+body[data-desktop-mode="night"] #btn-ai-wealth { background: #2a2b33 !important; color: #e6e6eb !important; }
