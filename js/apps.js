@@ -1494,6 +1494,41 @@ function getEnabledPresetPromptText(preset) {
     return preset.systemPrompt || '';
 }
 
+function classifyPresetPromptSlot(item) {
+    const identifier = String(item && item.identifier || '').toLowerCase();
+    const position = Number(item && item.injection_position);
+
+    if (identifier === 'chathistory') return 'skip';
+    if (identifier === 'jailbreak' || position === 7) return 'jailbreak';
+    if (['main', 'top', 'before_char', 'worldinfobefore'].includes(identifier) || position === 0 || position === 6) return 'top';
+    if (['after_char', 'after_history', 'afterhistory', 'worldinfoafter', 'dialogueexamples'].includes(identifier) || position === 2 || position === 3 || position === 5) return 'afterHistory';
+    return 'afterChar';
+}
+
+function getActivePresetPromptSlots(preset, scripts) {
+    const grouped = { top: [], afterChar: [], afterHistory: [], jailbreak: [] };
+    if (!preset || !Array.isArray(preset.prompts)) {
+        return { top: '', afterChar: '', afterHistory: '', jailbreak: '' };
+    }
+
+    const enabled = preset.prompts
+        .filter(item => item && item.enabled !== false && item.content)
+        .sort((a, b) => (Number(a.injection_order) || 100) - (Number(b.injection_order) || 100));
+
+    for (const item of enabled) {
+        const slot = classifyPresetPromptSlot(item);
+        if (slot !== 'skip' && grouped[slot]) grouped[slot].push(String(item.content));
+    }
+
+    const joinAndProcess = arr => applyPresetRegexScripts(arr.filter(Boolean).join('\n\n'), scripts);
+    return {
+        top: joinAndProcess(grouped.top),
+        afterChar: joinAndProcess(grouped.afterChar),
+        afterHistory: joinAndProcess(grouped.afterHistory),
+        jailbreak: joinAndProcess(grouped.jailbreak)
+    };
+}
+
 function getGenerationPayloadParams(settings, preset) {
     const params = { temperature: parseFloat((settings && settings.temperature) || 0.7) };
     const src = preset && preset.generationParams ? preset.generationParams : {};
@@ -1531,6 +1566,7 @@ window.clearActiveGenerationPreset = function() {
 
 window.getActiveGenerationPreset = getActiveGenerationPreset;
 window.getEnabledPresetPromptText = getEnabledPresetPromptText;
+window.getActivePresetPromptSlots = getActivePresetPromptSlots;
 window.getGenerationPayloadParams = getGenerationPayloadParams;
 window.applyPresetRegexScripts = applyPresetRegexScripts;
 
@@ -2572,8 +2608,6 @@ async function sendMessageToAI(userMessage) {
     const settings = JSON.parse(settingsJSON);
     const activePreset = getActiveGenerationPreset();
     const activePresetScripts = activePreset && Array.isArray(activePreset.regexScripts) ? activePreset.regexScripts : [];
-    const activePresetText = applyPresetRegexScripts(getEnabledPresetPromptText(activePreset), activePresetScripts);
-    const activePresetJailbreak = activePreset && activePreset.jailbreak ? applyPresetRegexScripts(activePreset.jailbreak, activePresetScripts) : '';
     
     // 显示 loading 动画
     const loadingId = 'loading-' + Date.now();
@@ -2880,14 +2914,30 @@ if (isTranslationEnabled === true) {
         ? ((typeof personasMeta !== 'undefined' && currentPersonaId && personasMeta[currentPersonaId]) ? personasMeta[currentPersonaId].name : 'User')
         : 'User';
 
-    let finalMessages = [{ role: "system", content: systemPrompt + _trPending }, ...contextMessages];
-    if (activePresetText) {
-        finalMessages.splice(1, 0, { role: "system", content: applyPresetMacros(activePresetText, charName, activePresetUserName) });
+    const activePresetSlots = getActivePresetPromptSlots(activePreset, activePresetScripts);
+    const makePresetMessage = content => ({ role: 'system', content: applyPresetMacros(content, charName, activePresetUserName) });
+    const presetTopMessages = activePresetSlots.top ? [makePresetMessage(activePresetSlots.top)] : [];
+    const presetAfterCharMessages = activePresetSlots.afterChar ? [makePresetMessage(activePresetSlots.afterChar)] : [];
+    const presetAfterHistoryMessages = activePresetSlots.afterHistory ? [makePresetMessage(activePresetSlots.afterHistory)] : [];
+    const presetJailbreakMessages = [];
+    if (activePresetSlots.jailbreak) presetJailbreakMessages.push(makePresetMessage(activePresetSlots.jailbreak));
+    if (activePreset && activePreset.jailbreak) {
+        presetJailbreakMessages.push(makePresetMessage(applyPresetRegexScripts(activePreset.jailbreak, activePresetScripts)));
     }
+
+    let finalMessages = [
+        ...presetTopMessages,
+        { role: "system", content: systemPrompt + _trPending },
+        ...presetAfterCharMessages,
+        ...contextMessages
+    ];
     
     // 注入 WorldBook after_char
     if (targetChatType === 'single' && typeof wbData !== 'undefined' && wbData.after_char) {
         finalMessages.push({ role: "system", content: parseMacros(wbData.after_char) });
+    }
+    if (presetAfterHistoryMessages.length) {
+        finalMessages.push(...presetAfterHistoryMessages);
     }
     // 【最关键的一步】：把“要求分段发微信、把动作放进innerVoice、输出JSON”的指令发给AI！
     if (targetChatType === 'single' && window._tempFormatPrompt) {
@@ -2916,8 +2966,8 @@ if (isTranslationEnabled === true) {
         });
     }
 
-    if (activePresetJailbreak) {
-        finalMessages.push({ role: "system", content: applyPresetMacros(activePresetJailbreak, charName, activePresetUserName) });
+    if (presetJailbreakMessages.length) {
+        finalMessages.push(...presetJailbreakMessages);
     }
 
     // 处理视觉解析 (IMAGE_CONTENT)
