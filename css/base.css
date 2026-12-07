@@ -169,6 +169,23 @@ body {
     align-self: center;
 }
 
+/* === 桌面外观：自定义图标颜色 / 夜间模式 === */
+.phone[data-icon-glyph] .icon-box i { color: var(--icon-glyph) !important; }
+.phone[data-desktop-mode="night"] .ambient-bg { opacity: .25 !important; filter: brightness(.55); }
+.phone[data-desktop-mode="night"] .app-label { color: var(--desktop-label, #e8e8ee); text-shadow: 0 1px 3px rgba(0,0,0,.6); }
+.phone[data-desktop-mode="night"] .icon-box { color: #d8d8de; }
+.phone[data-desktop-mode="night"] .greeting-text,
+.phone[data-desktop-mode="night"] .time-block,
+.phone[data-desktop-mode="night"] .editable-name { color: #ececf0 !important; }
+.phone[data-desktop-mode="night"] .date-pill { background: rgba(255,255,255,.12); color: #dcdce2; }
+.phone[data-desktop-mode="night"] .vertical-divider { background: rgba(255,255,255,.2); }
+.phone[data-desktop-mode="night"] .music-widget { background: rgba(28,30,36,.55); border-color: rgba(255,255,255,.1); }
+.phone[data-desktop-mode="night"] .music-widget .music-title { color: #ececf0; }
+.phone[data-desktop-mode="night"] .music-widget .music-artist { color: #9a9aa5; }
+body[data-desktop-mode="night"] .dock-bar { background: rgba(28,30,36,.6); background-color: rgba(28,30,36,.85) !important; border-color: rgba(255,255,255,.1); }
+body[data-desktop-mode="night"] .dock-bar i { color: #cfcfd6 !important; }
+body[data-desktop-mode="night"] .dock-icon-special i { color: #fff !important; }
+
 
 /* 拖拽组件网格尺寸 */
 .widget-1x1 { grid-column: span 1; grid-row: span 1; }
@@ -338,12 +355,14 @@ body {
 
 .icon-box {
     width: 56px; height: 56px;
-    background: rgba(255,255,255,0.9);
+    background: var(--icon-bg, rgba(255,255,255,0.9));
     border-radius: 20px;
     display: flex; justify-content: center; align-items: center;
     font-size: calc(18px * var(--font-scale)); color: #444;
     box-shadow: 0 10px 25px rgba(0,0,0,0.03);
-    border: 1px solid rgba(255,255,255,0.5);
+    border: 1px solid var(--icon-border, rgba(255,255,255,0.5));
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
 }
 .icon-box img.custom-icon {
     width: 100%; height: 100%;
@@ -351,12 +370,12 @@ body {
     border-radius: 18px;
 }
 
-.app-label { 
-    font-size: calc(9px * var(--font-scale)); 
-    color: var(--theme-text-color); /* 应用变量 */ 
-    font-weight: 500; 
-    letter-spacing: 0.5px; 
-    text-shadow: 0 1px 3px rgba(255,255,255,0.8); 
+.app-label {
+    font-size: calc(9px * var(--font-scale));
+    color: var(--desktop-label, var(--theme-text-color)); /* 桌面自定义名字色 → 全局文字色 */
+    font-weight: 500;
+    letter-spacing: 0.5px;
+    text-shadow: 0 1px 3px rgba(255,255,255,0.8);
 }
 
 /* Page 2: 相册 */

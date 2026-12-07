@@ -756,6 +756,61 @@ window.toggleFontInput = function(mode) {
     setSoftDisplay(document.getElementById('group-font-custom'), mode === 'custom', 'block');
 }
 
+// === 桌面外观：日间/夜间 + 图标透明度 + 图标/名字颜色 ===
+function applyDesktopAppearance() {
+    const phone = document.querySelector('.phone');
+    if (!phone) return;
+    const theme = JSON.parse(localStorage.getItem(THEME_KEY) || '{}');
+    const d = theme.desktop || {};
+    const mode = d.mode === 'night' ? 'night' : 'day';
+    phone.dataset.desktopMode = mode;
+    document.body.dataset.desktopMode = mode; // Dock 在 .phone 外，也要跟着变
+
+    // 背景：仅夜间压暗；有壁纸时壁纸照常显示
+    if (mode === 'night') phone.style.setProperty('--bg-color', '#15161b');
+    else phone.style.removeProperty('--bg-color');
+
+    // 图标底色透明度（日间默认 90%，夜间默认 55%，可自己拖）
+    const defAlpha = mode === 'night' ? 55 : 90;
+    let alpha = parseInt(d.iconAlpha, 10);
+    if (isNaN(alpha)) alpha = defAlpha;
+    alpha = Math.min(100, Math.max(10, alpha));
+    const base = mode === 'night' ? '45,47,54' : '255,255,255';
+    phone.style.setProperty('--icon-bg', `rgba(${base},${(alpha / 100).toFixed(2)})`);
+    phone.style.setProperty('--icon-border', mode === 'night' ? 'rgba(255,255,255,0.14)' : 'rgba(255,255,255,0.5)');
+
+    if (d.iconColor) {
+        phone.style.setProperty('--icon-glyph', d.iconColor);
+        phone.dataset.iconGlyph = '1';
+    } else {
+        phone.style.removeProperty('--icon-glyph');
+        delete phone.dataset.iconGlyph;
+    }
+    if (d.labelColor) phone.style.setProperty('--desktop-label', d.labelColor);
+    else phone.style.removeProperty('--desktop-label');
+
+    // 设置面板控件回显
+    const modeSel = document.getElementById('desktop-mode-select');
+    if (modeSel) modeSel.value = mode;
+    const slider = document.getElementById('icon-alpha-slider');
+    if (slider) {
+        slider.value = alpha;
+        const val = document.getElementById('icon-alpha-value');
+        if (val) val.textContent = alpha + '%';
+    }
+    const ic = document.getElementById('desktop-icon-color');
+    if (ic && d.iconColor) ic.value = d.iconColor;
+    const lc = document.getElementById('desktop-label-color');
+    if (lc && d.labelColor) lc.value = d.labelColor;
+}
+
+function setDesktopAppearance(patch) {
+    const theme = JSON.parse(localStorage.getItem(THEME_KEY) || '{}');
+    theme.desktop = Object.assign({}, theme.desktop, patch);
+    localStorage.setItem(THEME_KEY, JSON.stringify(theme));
+    applyDesktopAppearance();
+}
+
 function initThemeSettings() {
     const savedTheme = JSON.parse(localStorage.getItem(THEME_KEY) || '{}');
     const savedIcons = JSON.parse(localStorage.getItem(ICONS_KEY) || '{}');
@@ -834,6 +889,7 @@ function initThemeSettings() {
     populateAppIconSelect();
     updatePreviewBox();
     loadThemePresetsToUI(); // 刷新预设列表
+    applyDesktopAppearance(); // 桌面日间/夜间 + 图标透明度
 }
 
 function loadCustomFont(url) {

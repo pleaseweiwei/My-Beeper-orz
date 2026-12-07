@@ -1686,6 +1686,42 @@
                         </div>
                     </div>
 
+                    <!-- 1b. 桌面外观：日间/夜间 + 图标半透明 -->
+                    <div class="stg-label">DESKTOP <span class="stg-cn">桌面外观</span></div>
+                    <div class="stg-card">
+                        <div class="form-group stg-flex-row">
+                            <label>日间 / 夜间</label>
+                            <select id="desktop-mode-select" onchange="setDesktopAppearance({mode:this.value})">
+                                <option value="day">日间版</option>
+                                <option value="night">夜间版</option>
+                            </select>
+                        </div>
+                        <div class="form-group">
+                            <label style="display:flex; justify-content:space-between; margin-bottom:8px;">
+                                <span>图标透明度</span>
+                                <span id="icon-alpha-value" style="color:#2b2b2b; font-weight:800;">90%</span>
+                            </label>
+                            <input type="range" id="icon-alpha-slider" min="10" max="100" step="5" value="90" style="width:100%;" oninput="setDesktopAppearance({iconAlpha:this.value})">
+                        </div>
+                        <div class="form-group stg-flex-row">
+                            <label>图标颜色</label>
+                            <div style="display:flex; gap:8px; align-items:center;">
+                                <input type="color" id="desktop-icon-color" value="#444444" style="width:32px; height:32px; border:none; padding:0; background:none; cursor:pointer; border-radius:50%; overflow:hidden;" oninput="setDesktopAppearance({iconColor:this.value})">
+                                <button type="button" class="stg-ps-btn" style="background:rgba(0,0,0,0.05); color:#555;" onclick="setDesktopAppearance({iconColor:''})">默认</button>
+                            </div>
+                        </div>
+                        <div class="form-group stg-flex-row" style="border-bottom:none;">
+                            <label>名字颜色</label>
+                            <div style="display:flex; gap:8px; align-items:center;">
+                                <input type="color" id="desktop-label-color" value="#222222" style="width:32px; height:32px; border:none; padding:0; background:none; cursor:pointer; border-radius:50%; overflow:hidden;" oninput="setDesktopAppearance({labelColor:this.value})">
+                                <button type="button" class="stg-ps-btn" style="background:rgba(0,0,0,0.05); color:#555;" onclick="setDesktopAppearance({labelColor:''})">默认</button>
+                            </div>
+                        </div>
+                        <div style="font-size: calc(10px * var(--font-scale)); color:#999; padding-top:8px; line-height:1.6;">
+                            透明度越低，图标越通透（100% 就是原来的实色）。夜间版会自动换成深色半透明底，图标和名字颜色都可以再单独调。
+                        </div>
+                    </div>
+
                     <!-- 2. 壁纸 -->
                     <div class="stg-label">WALLPAPER <span class="stg-cn">壁纸设置</span></div>
                     <div class="stg-card">
