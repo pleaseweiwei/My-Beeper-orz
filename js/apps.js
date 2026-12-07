@@ -1457,6 +1457,41 @@ function applyPresetRegexScripts(text, scripts) {
     return result;
 }
 
+// ============================================================
+// 有序块组装器：预设的 prompt_order 可以驱动块顺序，
+// output_format / critical_reminder 可被预设条目覆盖。
+// 没有 prompt_order 时回退到默认顺序（与原有硬编码行为一致）。
+// ============================================================
+// 内置块 id 的别名表：预设作者可用多种 identifier 命中同一个内置块
+const PROMPT_BLOCK_ALIASES = {
+    output_format: ['output_format', 'chat_output_format'],
+    critical_reminder: ['critical_reminder', 'critical_anchor', 'post_history_anchor'],
+    history: ['history', 'chat_history', 'chathistory', 'message_history'],
+    jailbreak: ['jailbreak', 'post_history_instructions', 'post_history'],
+    worldbook_after_char: ['worldbook_after_char', 'world_info_after', 'worldinfoafter']
+};
+function promptBlockIdMatches(identifier, blockId) {
+    const id = String(identifier || '').toLowerCase();
+    if (!id) return false;
+    if (id === String(blockId).toLowerCase()) return true;
+    const aliases = PROMPT_BLOCK_ALIASES[blockId] || [];
+    return aliases.some(a => a.toLowerCase() === id);
+}
+// 查预设里是否有启用条目覆盖某内置块；返回处理后的 content，没有返回 null
+function findPresetBlockOverride(preset, blockId, scripts, charName, userName) {
+    if (!preset || !Array.isArray(preset.prompts)) return null;
+    const hit = preset.prompts.find(p => p && p.enabled !== false && p.content && promptBlockIdMatches(p.identifier, blockId));
+    if (!hit) return null;
+    return applyPresetMacros(applyPresetRegexScripts(String(hit.content), scripts), charName, userName);
+}
+// 从预设提取全局 prompt_order 的 identifier 序列（仅取顺序，启用态在别处判断）
+function getPresetOrderIdentifiers(preset) {
+    if (!preset || !Array.isArray(preset.prompt_order)) return null;
+    const globalOrder = preset.prompt_order.find(o => o && (o.character_id === 100000 || o.character_id === 100001)) || preset.prompt_order[0];
+    if (!globalOrder || !Array.isArray(globalOrder.order)) return null;
+    return globalOrder.order.map(item => String((item && item.identifier) || '')).filter(Boolean);
+}
+
 function loadGenerationPresetsToUI() {
     const select = document.getElementById('generation-preset-select');
     if (!select) return;
@@ -2920,63 +2955,121 @@ Format matters, but staying in character as ${charName} is the absolute priority
     const activePresetUserName = targetChatType === 'single'
         ? ((typeof personasMeta !== 'undefined' && currentPersonaId && personasMeta[currentPersonaId]) ? personasMeta[currentPersonaId].name : 'User')
         : 'User';
+    const makeSysMsg = content => ({ role: 'system', content: applyPresetMacros(content, charName, activePresetUserName) });
 
-    const activePresetSlots = getActivePresetPromptSlots(activePreset, activePresetScripts);
-    const makePresetMessage = content => ({ role: 'system', content: applyPresetMacros(content, charName, activePresetUserName) });
-    const presetTopMessages = activePresetSlots.top ? [makePresetMessage(activePresetSlots.top)] : [];
-    const presetAfterCharMessages = activePresetSlots.afterChar ? [makePresetMessage(activePresetSlots.afterChar)] : [];
-    const presetAfterHistoryMessages = activePresetSlots.afterHistory ? [makePresetMessage(activePresetSlots.afterHistory)] : [];
-    const presetJailbreakMessages = [];
-    if (activePresetSlots.jailbreak) presetJailbreakMessages.push(makePresetMessage(activePresetSlots.jailbreak));
-    if (activePreset && activePreset.jailbreak) {
-        presetJailbreakMessages.push(makePresetMessage(applyPresetRegexScripts(activePreset.jailbreak, activePresetScripts)));
-    }
-
-    const myBeforeHistoryBlocks = myPromptBlocks.map(b => ({ id: b.id, role: 'system', content: b.content }));
-    const myAfterHistoryBlocks = [];
-    let finalMessages = [
-        ...presetTopMessages,
-        ...myBeforeHistoryBlocks.map(b => ({ role: b.role, content: b.content })),
-        ...presetAfterCharMessages,
-        ...contextMessages
-    ];
-
-    // 注入 WorldBook after_char
-    if (targetChatType === 'single' && typeof wbData !== 'undefined' && wbData.after_char) {
-        finalMessages.push({ role: "system", content: parseMacros(wbData.after_char) });
-    }
-    if (presetAfterHistoryMessages.length) {
-        finalMessages.push(...presetAfterHistoryMessages);
-    }
-    // 【最关键的一步】：把“要求分段发微信、把动作放进innerVoice、输出JSON”的指令发给AI！
-    if (targetChatType === 'single' && window._tempFormatPrompt) {
-        myAfterHistoryBlocks.push({ id: 'output_format', role: 'system', content: window._tempFormatPrompt });
-
-        // 👇【保命补丁】强行把 AI 的注意力从 JSON 格式拉回到“角色扮演”上！模拟酒馆的 Post-History 锚点
-        const charNameFallback = f.realName || '助手';
-        myAfterHistoryBlocks.push({
-            id: 'critical_reminder',
-            role: 'system',
-            content: `[CRITICAL REMINDER] Stay in character as ${charNameFallback}. Follow the format rules, but never let them override ${charNameFallback}'s personality, tone, vocabulary, or worldview. Do not break character just to sound like a generic chatter.`
+    // ============================================================
+    // 有序块组装器
+    // 每个内容块都有 id，按"有效顺序表"输出：
+    //   - 默认顺序 = 原有硬编码顺序（无预设 / 预设不带 prompt_order 时零回归）
+    //   - 预设带 prompt_order 时按它列的 id 排序；未列出的块按默认顺序补到后面，绝不丢内容
+    //   - output_format / critical_reminder 可被预设同 identifier 的启用条目覆盖
+    //   - user 消息 / 深度插入 / jailbreak 固定在尾部（user → depth → jailbreak），不破坏深度语义
+    // ============================================================
+    const blockMap = new Map();        // id -> messages[]
+    const defaultOrder = [];           // 注册顺序（id 列表）
+    const blockSlot = new Map();       // id -> slot 归类（用于默认顺序分组）
+    const registerBlock = (id, messages, slot) => {
+        const msgs = (Array.isArray(messages) ? messages : [messages]).filter(m => {
+            if (!m) return false;
+            if (typeof m.content === 'string') return m.content.trim().length > 0;
+            return true;
         });
-        finalMessages.push(...myAfterHistoryBlocks.map(b => ({ role: b.role, content: b.content })));
-    }
-    window._lastPromptBlocks = [
-        ...presetTopMessages.map((_, i) => ({ id: `preset_top_${i + 1}`, slot: 'top' })),
-        ...myBeforeHistoryBlocks.map(b => ({ id: b.id, slot: 'before_history' })),
-        ...presetAfterCharMessages.map((_, i) => ({ id: `preset_after_char_${i + 1}`, slot: 'after_char' })),
-        ...contextMessages.map((_, i) => ({ id: `history_${i + 1}`, slot: 'history' })),
-        ...(targetChatType === 'single' && typeof wbData !== 'undefined' && wbData.after_char ? [{ id: 'worldbook_after_char', slot: 'after_history' }] : []),
-        ...presetAfterHistoryMessages.map((_, i) => ({ id: `preset_after_history_${i + 1}`, slot: 'after_history' })),
-        ...myAfterHistoryBlocks.map(b => ({ id: b.id, slot: 'after_history' })),
-        ...presetJailbreakMessages.map((_, i) => ({ id: `preset_jailbreak_${i + 1}`, slot: 'jailbreak' }))
-    ];
+        if (!msgs.length) return false;
+        if (!blockMap.has(id)) { blockMap.set(id, []); defaultOrder.push(id); blockSlot.set(id, slot || 'builtin'); }
+        blockMap.get(id).push(...msgs);
+        return true;
+    };
 
+    // 1) 预设条目：逐条注册（id = preset:<identifier>），记录 slot 供默认顺序归类
+    const presetEntryById = new Map(); // identifier(lowercase) -> blockId
+    if (activePreset && Array.isArray(activePreset.prompts)) {
+        const enabled = activePreset.prompts
+            .filter(p => p && p.enabled !== false && p.content)
+            .sort((a, b) => (Number(a.injection_order) || 100) - (Number(b.injection_order) || 100));
+        for (const p of enabled) {
+            const slot = classifyPresetPromptSlot(p);
+            if (slot === 'skip') continue; // chatHistory 占位符交给 history 锚点
+            const ident = String(p.identifier || '').toLowerCase();
+            const blockId = `preset:${ident || 'unnamed'}`;
+            const content = applyPresetMacros(applyPresetRegexScripts(String(p.content), activePresetScripts), charName, activePresetUserName);
+            if (registerBlock(blockId, { role: 'system', content }, slot)) {
+                if (ident && !presetEntryById.has(ident)) presetEntryById.set(ident, blockId);
+            }
+        }
+    }
+    // 预设顶层 jailbreak 字段
+    if (activePreset && activePreset.jailbreak) {
+        registerBlock('preset:jailbreak_field', makeSysMsg(applyPresetRegexScripts(activePreset.jailbreak, activePresetScripts)), 'jailbreak');
+    }
+
+    // 2) 内置运行时块（character_core / relation_anchor / ... ）保持原注册顺序
+    for (const b of myPromptBlocks) registerBlock(b.id, { role: 'system', content: b.content }, 'builtin');
+
+    // 3) output_format / critical_reminder（仅单聊）—— 预设可覆盖
+    if (targetChatType === 'single') {
+        const charNameFallback = f.realName || '助手';
+        const defaultCritical = `[CRITICAL REMINDER] Stay in character as ${charNameFallback}. Follow the format rules, but never let them override ${charNameFallback}'s personality, tone, vocabulary, or worldview. Do not break character just to sound like a generic chatter.`;
+        const fmtOverride = findPresetBlockOverride(activePreset, 'output_format', activePresetScripts, charName, activePresetUserName);
+        const critOverride = findPresetBlockOverride(activePreset, 'critical_reminder', activePresetScripts, charName, activePresetUserName);
+        if (window._tempFormatPrompt) registerBlock('output_format', { role: 'system', content: fmtOverride || window._tempFormatPrompt }, 'builtin');
+        registerBlock('critical_reminder', { role: 'system', content: critOverride || defaultCritical }, 'builtin');
+    }
+
+    // 4) 特殊锚点：历史 / 世界书 after_char / 用户当前输入
+    if (contextMessages.length) registerBlock('history', contextMessages, 'anchor');
+    if (targetChatType === 'single' && typeof wbData !== 'undefined' && wbData.after_char) {
+        registerBlock('worldbook_after_char', { role: 'system', content: parseMacros(wbData.after_char) }, 'anchor');
+    }
     if (userMessage && userMessage.trim() !== '') {
-        finalMessages.push({ role: "user", content: userMessage });
+        registerBlock('__user__', { role: 'user', content: userMessage }, 'user');
     }
 
-  // 处理深度插入 (Depth)
+    // ---- 默认顺序：复现原有硬编码顺序（top → builtins → afterChar → history → wbAfter → afterHistory → output_format → critical_reminder → jailbreak）----
+    const isJailbreakId = id => blockSlot.get(id) === 'jailbreak';
+    const defaultSequence = [];
+    defaultSequence.push(...defaultOrder.filter(id => blockSlot.get(id) === 'top'));
+    defaultSequence.push(...defaultOrder.filter(id => blockSlot.get(id) === 'builtin'));
+    defaultSequence.push(...defaultOrder.filter(id => blockSlot.get(id) === 'afterChar'));
+    defaultSequence.push('history');
+    defaultSequence.push('worldbook_after_char');
+    defaultSequence.push(...defaultOrder.filter(id => blockSlot.get(id) === 'afterHistory'));
+    defaultSequence.push(...defaultOrder.filter(isJailbreakId));
+
+    // ---- 计算有效顺序 ----
+    const presetOrderIds = getPresetOrderIdentifiers(activePreset);
+    const resolveBlockId = ident => {
+        const low = String(ident || '').toLowerCase();
+        if (!low) return null;
+        if (presetEntryById.has(low)) return presetEntryById.get(low);
+        if (low === 'preset:jailbreak_field') return 'preset:jailbreak_field';
+        for (const anchor of ['history', 'worldbook_after_char', 'output_format', 'critical_reminder', 'jailbreak']) {
+            if (promptBlockIdMatches(low, anchor)) return anchor === 'jailbreak' ? 'preset:jailbreak_field' : anchor;
+        }
+        if (blockMap.has(low)) return low; // 内置块同名（character_core 等）
+        return null;
+    };
+    let orderedIds = [];
+    if (presetOrderIds && presetOrderIds.length) {
+        const seen = new Set();
+        for (const ident of presetOrderIds) {
+            const bid = resolveBlockId(ident);
+            if (bid && blockMap.has(bid) && !seen.has(bid)) { seen.add(bid); orderedIds.push(bid); }
+        }
+        for (const id of defaultSequence) {
+            if (blockMap.has(id) && !seen.has(id)) { seen.add(id); orderedIds.push(id); }
+        }
+    } else {
+        orderedIds = defaultSequence.filter(id => blockMap.has(id));
+    }
+    // user / jailbreak 从主序列摘出，固定放尾部（保持原有 user → depth → jailbreak）
+    const preUserOrder = orderedIds.filter(id => id !== '__user__' && !isJailbreakId(id));
+    const jailbreakOrder = orderedIds.filter(isJailbreakId);
+
+    let finalMessages = [];
+    for (const id of preUserOrder) finalMessages.push(...(blockMap.get(id) || []));
+    if (blockMap.has('__user__')) finalMessages.push(...blockMap.get('__user__'));
+
+    // 处理深度插入 (Depth) —— 保持原有逻辑
     if (targetChatType === 'single' && typeof wbData !== 'undefined' && wbData.depth_items && wbData.depth_items.length > 0) {
         // 按深度从大到小排序（从前往后插）
         wbData.depth_items.sort((a, b) => b.depth - a.depth);
@@ -2987,9 +3080,14 @@ Format matters, but staying in character as ${charName} is the absolute priority
         });
     }
 
-    if (presetJailbreakMessages.length) {
-        finalMessages.push(...presetJailbreakMessages);
-    }
+    for (const id of jailbreakOrder) finalMessages.push(...(blockMap.get(id) || []));
+
+    // 调试用：记录最终块顺序（全项目无其他读取方）
+    window._lastPromptBlocks = [
+        ...preUserOrder.map(id => ({ id, slot: blockSlot.get(id) || 'builtin' })),
+        ...(blockMap.has('__user__') ? [{ id: '__user__', slot: 'user' }] : []),
+        ...jailbreakOrder.map(id => ({ id, slot: 'jailbreak' }))
+    ];
 
     // 处理视觉解析 (IMAGE_CONTENT)
     finalMessages = finalMessages.map(msg => {
