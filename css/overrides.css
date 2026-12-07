@@ -2248,3 +2248,85 @@ body[data-desktop-mode="night"] .pay-sub-page {
     color: #ececf0;
 }
 body[data-desktop-mode="night"] .chat-messages { background: transparent !important; }
+
+/* ============================================================
+   夜间·强力覆盖：零钱、情侣空间等大量内联样式的小程序页面
+   原理：凡内联样式里写了浅色背景的，统一压暗；写了深色文字的，统一提亮
+   ============================================================ */
+body[data-desktop-mode="night"] [style*="background"][style*="#fff"],
+body[data-desktop-mode="night"] [style*="background"][style*="#FFF"],
+body[data-desktop-mode="night"] [style*="background"][style*="white"],
+body[data-desktop-mode="night"] [style*="background"][style*="#f0"],
+body[data-desktop-mode="night"] [style*="background"][style*="#f1"],
+body[data-desktop-mode="night"] [style*="background"][style*="#f2"],
+body[data-desktop-mode="night"] [style*="background"][style*="#f3"],
+body[data-desktop-mode="night"] [style*="background"][style*="#f4"],
+body[data-desktop-mode="night"] [style*="background"][style*="#f5"],
+body[data-desktop-mode="night"] [style*="background"][style*="#f6"],
+body[data-desktop-mode="night"] [style*="background"][style*="#f7"],
+body[data-desktop-mode="night"] [style*="background"][style*="#f8"],
+body[data-desktop-mode="night"] [style*="background"][style*="#f9"],
+body[data-desktop-mode="night"] [style*="background"][style*="#fa"],
+body[data-desktop-mode="night"] [style*="background"][style*="#fb"],
+body[data-desktop-mode="night"] [style*="background"][style*="#fc"],
+body[data-desktop-mode="night"] [style*="background"][style*="#fd"],
+body[data-desktop-mode="night"] [style*="background"][style*="#fe"],
+body[data-desktop-mode="night"] [style*="background"][style*="255, 255, 255"],
+body[data-desktop-mode="night"] [style*="background"][style*="255,255,255"],
+body[data-desktop-mode="night"] [style*="background"][style*="rgb(25"],
+body[data-desktop-mode="night"] [style*="background"][style*="rgb(24"],
+body[data-desktop-mode="night"] [style*="background"][style*="rgb(23"],
+body[data-desktop-mode="night"] [style*="background"][style*="rgba(25"],
+body[data-desktop-mode="night"] [style*="background"][style*="rgba(24"] {
+    background-color: #24252c !important;
+    background-image: none !important;
+    color: #e6e6eb;
+}
+body[data-desktop-mode="night"] [style*="color"][style*="#000"],
+body[data-desktop-mode="night"] [style*="color"][style*="#111"],
+body[data-desktop-mode="night"] [style*="color"][style*="#222"],
+body[data-desktop-mode="night"] [style*="color"][style*="#333"],
+body[data-desktop-mode="night"] [style*="color"][style*="#444"],
+body[data-desktop-mode="night"] [style*="color"][style*="#555"],
+body[data-desktop-mode="night"] [style*="color"][style*="#666"],
+body[data-desktop-mode="night"] [style*="color"][style*="rgb(0, 0, 0)"],
+body[data-desktop-mode="night"] [style*="color"][style*="rgb(17,"],
+body[data-desktop-mode="night"] [style*="color"][style*="rgb(34,"],
+body[data-desktop-mode="night"] [style*="color"][style*="rgb(51,"],
+body[data-desktop-mode="night"] [style*="color"][style*="rgb(68,"],
+body[data-desktop-mode="night"] [style*="color"][style*="rgb(85,"],
+body[data-desktop-mode="night"] [style*="color"][style*="rgb(102,"] {
+    color: #dcdce2 !important;
+}
+/* 这些页面的容器与次级卡片也统一深色底 */
+body[data-desktop-mode="night"] #payApp,
+body[data-desktop-mode="night"] #loveSpaceApp,
+body[data-desktop-mode="night"] #payApp .pay-sub-page,
+body[data-desktop-mode="night"] #loveSpaceApp .pay-sub-page {
+    background: #15161b !important;
+    color: #ececf0;
+}
+/* 内联浅色描边统一改暗 */
+body[data-desktop-mode="night"] [style*="border"][style*="#eee"],
+body[data-desktop-mode="night"] [style*="border"][style*="#ebe"],
+body[data-desktop-mode="night"] [style*="border"][style*="#ddd"] {
+    border-color: rgba(255,255,255,.1) !important;
+}
+
+/* 夜间·类名卡片统一压暗（零钱/各类小程序的白卡片） */
+body[data-desktop-mode="night"] .app-fullscreen-view [class*="card"],
+body[data-desktop-mode="night"] .pay-sub-page [class*="card"],
+body[data-desktop-mode="night"] .chat-view [class*="card"] {
+    background-color: #24252c !important;
+    background-image: none !important;
+    color: #e6e6eb;
+}
+body[data-desktop-mode="night"] .pay-simple-list { background: #24252c; }
+body[data-desktop-mode="night"] .pay-item-title { color: #e6e6eb; }
+body[data-desktop-mode="night"] .pay-num-lg { color: #ececf0; }
+body[data-desktop-mode="night"] .pay-icon-box { background: #2a2b33; }
+body[data-desktop-mode="night"] .pay-pill-btn.outline { border-color: #555; color: #ccc; }
+body[data-desktop-mode="night"] .app-fullscreen-view h1,
+body[data-desktop-mode="night"] .app-fullscreen-view h2,
+body[data-desktop-mode="night"] .app-fullscreen-view h3,
+body[data-desktop-mode="night"] .app-fullscreen-view h4 { color: #ececf0; }
