@@ -8596,9 +8596,14 @@ function switchCsTab(id) {
 
 <script>
 (function() {
+    // 当前网页包版本：每次发新包时 +1（与仓库根目录 version.json 保持一致）。
+    window.__BEEPER_WEB_VERSION__ = 18;
+    var _localVersion = 18;
     var _updateVersion = null;
     var _updateUrl = '';
-    var _defaultUpdateUrl = 'https://github.com/pleaseweiwei/My-Beeper-orz/releases/download/build-17/web_update.zip';
+    var _defaultUpdateUrl = 'https://github.com/pleaseweiwei/My-Beeper-orz/releases/download/build-18/web_update.zip';
+    // 远端版本清单：直接从仓库 main 读取，App 内不用更新本地 version.json 也能检测到新版本
+    var _remoteMetaUrl = 'https://raw.githubusercontent.com/pleaseweiwei/My-Beeper-orz/main/version.json';
 
     function showUpdateNotif(version, url) {
         _updateVersion = version;
@@ -8633,18 +8638,17 @@ function switchCsTab(id) {
         return na - nb;
     }
 
-    showUpdateNotif('最新更新', _defaultUpdateUrl);
-
     async function checkRemoteUpdate() {
         try {
-            var metaResp = await fetch('version.json?ts=' + Date.now(), { cache: 'no-store' });
+            var metaResp = await fetch(_remoteMetaUrl + '?ts=' + Date.now(), { cache: 'no-store' });
             if (!metaResp.ok) return;
             var meta = await metaResp.json();
             var remoteVersion = parseInt(meta.version, 10) || 0;
-            var remoteUrl = meta.url || _defaultUpdateUrl;
-            showUpdateNotif(remoteVersion, remoteUrl);
+            if (remoteVersion > _localVersion) {
+                showUpdateNotif(remoteVersion, meta.url || _defaultUpdateUrl);
+            }
         } catch (e) {
-            showUpdateNotif(_updateVersion || '最新更新', _defaultUpdateUrl);
+            // 拉不到清单（没网/被墙）时静默，不打扰正常使用
         }
     }
 
