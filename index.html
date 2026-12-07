@@ -1437,6 +1437,21 @@
                         <button id="save-preset-btn" type="button" class="stg-ps-btn stg-ps-save">保存</button>
                       </div>
                     </div>
+
+                    <div class="stg-preset-zone">
+                      <div class="stg-preset-zone-label">酒馆生成预设</div>
+                      <div class="stg-preset-row">
+                        <select id="generation-preset-select" onchange="saveActiveGenerationPreset()">
+                          <option value="">── 不使用生成预设 ──</option>
+                        </select>
+                        <button class="stg-ps-btn stg-ps-del" onclick="clearActiveGenerationPreset()" title="取消使用"><i class="fas fa-times"></i></button>
+                      </div>
+                      <div class="stg-preset-save-row">
+                        <button type="button" class="stg-ps-btn stg-ps-save" onclick="triggerImportPresets()" style="width:100%;">
+                          <i class="fas fa-file-import" style="margin-right:6px;"></i>导入酒馆预设 JSON
+                        </button>
+                      </div>
+                    </div>
                   </div>
 
                   <!-- ═══ VOICE TTS ═══ -->

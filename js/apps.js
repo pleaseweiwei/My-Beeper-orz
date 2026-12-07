@@ -461,8 +461,8 @@ document.addEventListener('DOMContentLoaded', async () => {
 
 
     initializeGreetingTypewriter();
-    initSettingsAndPresets(); 
-    initOfflineSystem(); // 启动预设系统
+    initSettingsAndPresets();
+    initOfflineSystem().then(() => loadGenerationPresetsToUI()); // 启动预设系统，并刷新生成预设选择器
     initThemeSettings(); // 初始化主题
     
 
@@ -1290,6 +1290,7 @@ function initSettingsAndPresets() {
     loadPresetsToUI();
     loadVoicePresetsToUI();
     loadImagegenPresetsToUI();
+    loadGenerationPresetsToUI();
 }
 // [新增] 初始化线下模式系统（读取预设和配置）
 async function initOfflineSystem() {
@@ -1364,7 +1365,8 @@ function saveAllSettings() {
         model: document.getElementById('model-select').value,
         voiceModel: document.getElementById('voice-model-select') ? document.getElementById('voice-model-select').value : '',
         temperature: document.getElementById('temperature-slider').value,
-        enableMetaDelete: document.getElementById('enable-meta-delete-toggle') ? document.getElementById('enable-meta-delete-toggle').checked : false
+        enableMetaDelete: document.getElementById('enable-meta-delete-toggle') ? document.getElementById('enable-meta-delete-toggle').checked : false,
+        activePresetId: document.getElementById('generation-preset-select') ? document.getElementById('generation-preset-select').value : ''
     };
     localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
     // 同时保存图像生成设置
@@ -1427,6 +1429,88 @@ function applySelectedPreset(e) {
         }, 50);
     }
 }
+
+function applyPresetMacros(text, charName, userName) {
+    return String(text || '')
+        .replace(/{{char}}/gi, charName || '{{char}}')
+        .replace(/{{user}}/gi, userName || '{{user}}');
+}
+
+function loadGenerationPresetsToUI() {
+    const select = document.getElementById('generation-preset-select');
+    if (!select) return;
+    let settings = {};
+    try { settings = JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}'); } catch (_) {}
+    select.innerHTML = '<option value="">── 不使用生成预设 ──</option>';
+    (Array.isArray(tavernPresets) ? tavernPresets : []).forEach(preset => {
+        const opt = document.createElement('option');
+        opt.value = preset.id;
+        opt.textContent = preset.name || '未命名预设';
+        select.appendChild(opt);
+    });
+    select.value = settings.activePresetId || '';
+}
+
+function getActiveGenerationPreset() {
+    try {
+        const settings = JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}');
+        const id = settings.activePresetId;
+        if (!id || !Array.isArray(tavernPresets)) return null;
+        return tavernPresets.find(preset => preset.id === id) || null;
+    } catch (_) {
+        return null;
+    }
+}
+
+function getEnabledPresetPromptText(preset) {
+    if (!preset) return '';
+    if (Array.isArray(preset.prompts) && preset.prompts.length) {
+        return preset.prompts
+            .filter(item => item && item.enabled !== false && item.content)
+            .map(item => item.content)
+            .join('\n\n');
+    }
+    return preset.systemPrompt || '';
+}
+
+function getGenerationPayloadParams(settings, preset) {
+    const params = { temperature: parseFloat((settings && settings.temperature) || 0.7) };
+    const src = preset && preset.generationParams ? preset.generationParams : {};
+    const addNumber = (key, value) => {
+        const num = Number(value);
+        if (Number.isFinite(num)) params[key] = num;
+    };
+    addNumber('temperature', src.temperature ?? (settings && settings.temperature) ?? 0.7);
+    addNumber('top_p', src.top_p);
+    addNumber('top_k', src.top_k);
+    addNumber('min_p', src.min_p);
+    addNumber('top_a', src.top_a);
+    addNumber('frequency_penalty', src.frequency_penalty);
+    addNumber('presence_penalty', src.presence_penalty);
+    addNumber('repetition_penalty', src.repetition_penalty);
+    addNumber('max_tokens', src.max_tokens);
+    return params;
+}
+
+window.saveActiveGenerationPreset = function() {
+    const select = document.getElementById('generation-preset-select');
+    const id = select ? select.value : '';
+    let settings = {};
+    try { settings = JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}'); } catch (_) {}
+    settings.activePresetId = id || '';
+    localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
+    if (typeof showToast === 'function') showToast(id ? '已启用生成预设' : '已取消生成预设');
+};
+
+window.clearActiveGenerationPreset = function() {
+    const select = document.getElementById('generation-preset-select');
+    if (select) select.value = '';
+    window.saveActiveGenerationPreset();
+};
+
+window.getActiveGenerationPreset = getActiveGenerationPreset;
+window.getEnabledPresetPromptText = getEnabledPresetPromptText;
+window.getGenerationPayloadParams = getGenerationPayloadParams;
 
 /* =========================================
    Settings Panel · Section Collapse Toggle
@@ -2464,6 +2548,9 @@ async function sendMessageToAI(userMessage) {
     }
 
     const settings = JSON.parse(settingsJSON);
+    const activePreset = getActiveGenerationPreset();
+    const activePresetText = getEnabledPresetPromptText(activePreset);
+    const activePresetJailbreak = activePreset && activePreset.jailbreak ? activePreset.jailbreak : '';
     
     // 显示 loading 动画
     const loadingId = 'loading-' + Date.now();
@@ -2766,7 +2853,14 @@ if (isTranslationEnabled === true) {
         return '';
     })();
 
+    const activePresetUserName = targetChatType === 'single'
+        ? ((typeof personasMeta !== 'undefined' && currentPersonaId && personasMeta[currentPersonaId]) ? personasMeta[currentPersonaId].name : 'User')
+        : 'User';
+
     let finalMessages = [{ role: "system", content: systemPrompt + _trPending }, ...contextMessages];
+    if (activePresetText) {
+        finalMessages.splice(1, 0, { role: "system", content: applyPresetMacros(activePresetText, charName, activePresetUserName) });
+    }
     
     // 注入 WorldBook after_char
     if (targetChatType === 'single' && typeof wbData !== 'undefined' && wbData.after_char) {
@@ -2799,7 +2893,9 @@ if (isTranslationEnabled === true) {
         });
     }
 
-
+    if (activePresetJailbreak) {
+        finalMessages.push({ role: "system", content: applyPresetMacros(activePresetJailbreak, charName, activePresetUserName) });
+    }
 
     // 处理视觉解析 (IMAGE_CONTENT)
     finalMessages = finalMessages.map(msg => {
@@ -2825,11 +2921,10 @@ if (isTranslationEnabled === true) {
         return msg;
     });
 
-    const payload = { 
-        model: settings.model, 
-        messages: finalMessages, 
-        temperature: parseFloat(settings.temperature || 0.7) 
-    };
+    const payload = Object.assign({
+        model: settings.model,
+        messages: finalMessages
+    }, getGenerationPayloadParams(settings, activePreset));
 
     let baseUrl = (settings.endpoint || '').replace(/\/$/, '');
     const apiUrl = baseUrl.endsWith('/v1') ? `${baseUrl}/chat/completions` : `${baseUrl}/v1/chat/completions`;
@@ -9615,6 +9710,19 @@ window.handleImportPresets = function(input) {
                 if (!p.name) p.name = p.name || fileName || 'Imported Preset';
                 
                 if (!p.regexScripts) p.regexScripts = [];
+                if (!p.generationParams) {
+                    p.generationParams = {
+                        temperature: p.temperature,
+                        top_p: p.top_p,
+                        top_k: p.top_k,
+                        min_p: p.min_p,
+                        top_a: p.top_a,
+                        frequency_penalty: p.frequency_penalty,
+                        presence_penalty: p.presence_penalty,
+                        repetition_penalty: p.repetition_penalty,
+                        max_tokens: p.openai_max_tokens
+                    };
+                }
                 
                 // 1. 基础字段映射
                 if (p.system_prompt && !p.systemPrompt) p.systemPrompt = p.system_prompt;
@@ -9641,6 +9749,11 @@ window.handleImportPresets = function(input) {
                         // 兜底命名
                         if (!pr.name) pr.name = pr.identifier || "提示词片段";
                     });
+
+                    const firstNamedPrompt = p.prompts.find(pr => pr && pr.name);
+                    if ((!p.name || p.name === fileName) && firstNamedPrompt && firstNamedPrompt.name) {
+                        p.name = firstNamedPrompt.name;
+                    }
                     
                     // 将启用的部分拼合成用于 AI 发送的实际 System Prompt
                     p.systemPrompt = p.prompts.filter(pr => pr.enabled).map(pr => pr.content).join('\n\n');
@@ -9706,6 +9819,7 @@ window.handleImportPresets = function(input) {
             (async () => {
                 await IDB.set(PRESETS_DATA_KEY, tavernPresets);
                 renderPresetsList();
+                loadGenerationPresetsToUI();
                 alert("导入成功！");
             })();
         } catch (err) {
