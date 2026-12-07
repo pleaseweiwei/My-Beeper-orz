@@ -2433,3 +2433,88 @@ body[data-desktop-mode="night"] .pay-korean-card::after,
 body[data-desktop-mode="night"] .pay-silver-card::after { display: none !important; }
 body[data-desktop-mode="night"] .job-k-icon { background: #2a2b33 !important; }
 body[data-desktop-mode="night"] #btn-ai-wealth { background: #2a2b33 !important; color: #e6e6eb !important; }
+
+/* 桌面小组件：夜间统一深色（用户自定义壁纸组件不动） */
+body[data-desktop-mode="night"] .page [class*="widget"]:not(.custom-widget) {
+    background: rgba(36,37,44,.94) !important;
+    background-image: none !important;
+    color: #ececf0;
+}
+body[data-desktop-mode="night"] .page [class*="widget"]:not(.custom-widget) :is(div,span,p,h1,h2,h3,h4,i,small,b) {
+    color: #e6e6eb !important;
+}
+/* 桌面图标：内联写了白底的图标也压暗 */
+body[data-desktop-mode="night"] .app-cell .icon-box[style*="background"] {
+    background: rgba(255,255,255,var(--desktop-icon-opacity,.55)) !important;
+}
+body[data-desktop-mode="night"] .app-cell .icon-box[style*="background"] i { color: #e6e6eb !important; }
+/* p4 有专属白色图标规则，需同优先级覆盖 */
+body[data-desktop-mode="night"] .page#p4 .icon-box {
+    background: rgba(255,255,255,var(--desktop-icon-opacity,.55)) !important;
+    border-color: rgba(255,255,255,.08) !important;
+}
+body[data-desktop-mode="night"] .page#p4 .icon-box i:not([style*="color"]) { color: #e6e6eb !important; }
+/* Bubble 根容器旧规则是 id+important，需更高优先级 */
+body[data-desktop-mode="night"] #bubbleApp {
+    background-color: #15161b !important;
+    background-image: radial-gradient(rgba(255,255,255,.07) 1.2px, transparent 1.2px) !important;
+}
+
+/* 视觉小说 Galgame */
+body[data-desktop-mode="night"] .gal-lobby { background: #15161b !important; }
+body[data-desktop-mode="night"] .gal-lobby-banner { background: #1e1f26 !important; }
+body[data-desktop-mode="night"] .gal-lobby-saves { background: #1e1f26 !important; }
+body[data-desktop-mode="night"] .gal-world-hint { background: rgba(30,31,38,.85) !important; }
+body[data-desktop-mode="night"] .gal-save-modal-overlay { background: rgba(21,22,27,.85) !important; }
+
+/* Bubble / FAN MODE */
+body[data-desktop-mode="night"] #bubbleApp [class*="landing"],
+body[data-desktop-mode="night"] #bubbleApp [class*="view"],
+body[data-desktop-mode="night"] #bubbleApp [class*="page"] {
+    background-color: transparent !important;
+    background-image: none !important;
+}
+body[data-desktop-mode="night"] #bubbleApp .bb-landing-title-main { color: #e6e6eb !important; }
+body[data-desktop-mode="night"] #bubbleApp :is(div,span,p,h1,h2,h3,button) { color: #e6e6eb; }
+
+/* 发现 Forum：底部导航与顶条 */
+body[data-desktop-mode="night"] #forumApp [class*="nav"],
+body[data-desktop-mode="night"] #forumApp [class*="bottom"],
+body[data-desktop-mode="night"] #forumApp [class*="footer"],
+body[data-desktop-mode="night"] #forumApp [class*="topbar"] {
+    background: #1e1f26 !important;
+    color: #e6e6eb;
+}
+body[data-desktop-mode="night"] #forumApp :is(div,span,p,h1,h2,h3,button) { color: #e6e6eb; }
+body[data-desktop-mode="night"] #forumApp i { color: #cfcfd6; }
+
+/* 内联深色文字统一提亮 */
+body[data-desktop-mode="night"] [style*="color:#000"],
+body[data-desktop-mode="night"] [style*="color: #000"],
+body[data-desktop-mode="night"] [style*="color:#111"],
+body[data-desktop-mode="night"] [style*="color: #111"],
+body[data-desktop-mode="night"] [style*="color:#1a1a1a"],
+body[data-desktop-mode="night"] [style*="color: #1a1a1a"],
+body[data-desktop-mode="night"] [style*="color:#222"],
+body[data-desktop-mode="night"] [style*="color: #222"],
+body[data-desktop-mode="night"] [style*="color:#333"],
+body[data-desktop-mode="night"] [style*="color: #333"],
+body[data-desktop-mode="night"] [style*="color:#444"],
+body[data-desktop-mode="night"] [style*="color: #444"],
+body[data-desktop-mode="night"] [style*="color:#555"],
+body[data-desktop-mode="night"] [style*="color: #555"],
+body[data-desktop-mode="night"] [style*="color:#666"],
+body[data-desktop-mode="night"] [style*="color: #666"],
+body[data-desktop-mode="night"] [style*="color:#777"],
+body[data-desktop-mode="night"] [style*="color: #777"],
+body[data-desktop-mode="night"] [style*="color:rgb(0, 0, 0)"],
+body[data-desktop-mode="night"] [style*="color: rgb(0, 0, 0)"],
+body[data-desktop-mode="night"] [style*="color:rgb(17, 17, 17)"],
+body[data-desktop-mode="night"] [style*="color:rgb(26, 26, 26)"],
+body[data-desktop-mode="night"] [style*="color:rgb(34, 34, 34)"],
+body[data-desktop-mode="night"] [style*="color:rgb(51, 51, 51)"],
+body[data-desktop-mode="night"] [style*="color:rgb(68, 68, 68)"],
+body[data-desktop-mode="night"] [style*="color:rgb(85, 85, 85)"],
+body[data-desktop-mode="night"] [style*="color:rgb(102, 102, 102)"] {
+    color: #e6e6eb !important;
+}
