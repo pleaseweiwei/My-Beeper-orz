@@ -16,8 +16,17 @@ android {
         applicationId 'com.beeper.floatpet'
         minSdk 26
         targetSdk 35
-        versionCode 1
-        versionName '1.0.0'
+        versionCode 20
+        versionName '1.0.20'
+    }
+
+    signingConfigs {
+        release {
+            storeFile file('../keystore/beeper-release.jks')
+            storePassword 'beeper2026'
+            keyAlias 'beeper'
+            keyPassword 'beeper2026'
+        }
     }
 
     buildTypes {
@@ -29,8 +38,8 @@ android {
             debuggable false
             minifyEnabled false
             shrinkResources false
-            // 当前仓库没有正式签名文件；先使用 debug 签名，确保可以生成可安装的 release APK。
-            signingConfig signingConfigs.debug
+            // 固定签名，后续版本可以直接覆盖安装，不需要卸载
+            signingConfig signingConfigs.release
         }
     }
 }

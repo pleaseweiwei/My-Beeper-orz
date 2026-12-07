@@ -36,6 +36,8 @@ public class MainActivity extends Activity {
         settings.setDatabaseEnabled(true);
         settings.setAllowFileAccess(true);
         settings.setAllowContentAccess(true);
+        settings.setAllowFileAccessFromFileURLs(true);
+        settings.setAllowUniversalAccessFromFileURLs(true);
         settings.setMediaPlaybackRequiresUserGesture(false);
         webView.setWebViewClient(new WebViewClient());
         webView.setWebChromeClient(new AppChromeClient());
@@ -61,8 +63,17 @@ public class MainActivity extends Activity {
     private void ensureWebRoot() {
         File root = getWebRootDir();
         File index = new File(root, "index.html");
-        if (index.exists()) return;
+        int appVersion = 0;
+        try {
+            appVersion = getPackageManager().getPackageInfo(getPackageName(), 0).versionCode;
+        } catch (Exception ignored) { }
+        android.content.SharedPreferences sp = getSharedPreferences("beeper_native", MODE_PRIVATE);
+        int assetsVersion = sp.getInt("assets_version", 0);
+        // 网页已被 App 内更新过、且 APK 版本没变时，保留用户当前的网页，避免被内置旧版覆盖
+        if (index.exists() && assetsVersion == appVersion) return;
+        deleteRecursive(root);
         copyAssetDir("www", root);
+        sp.edit().putInt("assets_version", appVersion).commit();
     }
 
     void resetWebRootToAssets() {

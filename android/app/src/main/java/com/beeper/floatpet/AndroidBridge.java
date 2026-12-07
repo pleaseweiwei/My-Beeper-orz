@@ -93,29 +93,56 @@ public class AndroidBridge {
     }
 
     @JavascriptInterface public void applyWebUpdate(String zipUrl, String version) {
-        final String cleanUrl = zipUrl == null ? "" : zipUrl.trim();
-        if (cleanUrl.isEmpty()) return;
+        final String raw = zipUrl == null ? "" : zipUrl.trim();
+        if (raw.isEmpty()) return;
+        // 支持用 | 传入多个下载源，按顺序尝试
+        final String[] candidates = raw.split("\\|");
         new Thread(() -> {
-            try {
-                File webRoot = activity.getWebRootDir();
-                if (!webRoot.exists()) webRoot.mkdirs();
-                File zipFile = new File(activity.getFilesDir(), "web_update.zip");
-                downloadFile(cleanUrl, zipFile);
-                deleteRecursive(webRoot);
-                webRoot.mkdirs();
-                unzip(zipFile, webRoot);
-                zipFile.delete();
-                activity.runOnUiThread(() -> {
-                    WebView view = activity.getWebView();
-                    if (view != null) view.loadUrl(activity.getWebRootIndexUrl() + "?v=" + System.currentTimeMillis());
-                });
-            } catch (Exception e) {
-                activity.runOnUiThread(() -> {
-                    WebView view = activity.getWebView();
-                    if (view != null) view.evaluateJavascript("alert('更新失败：" + escapeJs(e.getMessage()) + "')", null);
-                });
+            Exception lastError = null;
+            for (String candidate : candidates) {
+                final String cleanUrl = candidate == null ? "" : candidate.trim();
+                if (cleanUrl.isEmpty()) continue;
+                try {
+                    reportProgress("download", 0, "正在连接下载源…");
+                    File webRoot = activity.getWebRootDir();
+                    if (!webRoot.exists()) webRoot.mkdirs();
+                    File zipFile = new File(activity.getFilesDir(), "web_update.zip");
+                    downloadFile(cleanUrl, zipFile);
+                    reportProgress("unzip", 0, "正在解压安装…");
+                    deleteRecursive(webRoot);
+                    webRoot.mkdirs();
+                    unzip(zipFile, webRoot);
+                    zipFile.delete();
+                    if (!new File(webRoot, "index.html").exists()) throw new Exception("更新包内容不完整");
+                    reportProgress("done", 100, "更新完成，正在重启…");
+                    activity.runOnUiThread(() -> {
+                        WebView view = activity.getWebView();
+                        if (view != null) view.loadUrl(activity.getWebRootIndexUrl() + "?v=" + System.currentTimeMillis());
+                    });
+                    return;
+                } catch (Exception e) {
+                    lastError = e;
+                }
             }
+            final String message = lastError == null ? "没有可用的下载地址" : lastError.getMessage();
+            reportProgress("failed", 0, message);
+            activity.runOnUiThread(() -> {
+                WebView view = activity.getWebView();
+                if (view != null) view.evaluateJavascript(
+                        "window.__beeperUpdateFailed&&window.__beeperUpdateFailed("
+                                + org.json.JSONObject.quote(message == null ? "" : message) + ")", null);
+            });
         }).start();
+    }
+
+    private void reportProgress(final String stage, final int pct, final String msg) {
+        activity.runOnUiThread(() -> {
+            WebView view = activity.getWebView();
+            if (view != null) view.evaluateJavascript(
+                    "window.__beeperUpdateProgress&&window.__beeperUpdateProgress("
+                            + org.json.JSONObject.quote(stage) + "," + pct + ","
+                            + org.json.JSONObject.quote(msg == null ? "" : msg) + ")", null);
+        });
     }
 
     private void downloadFile(String urlStr, File outFile) throws Exception {
@@ -124,10 +151,25 @@ public class AndroidBridge {
         conn.setReadTimeout(30000);
         conn.setInstanceFollowRedirects(true);
         conn.connect();
+        int code = conn.getResponseCode();
+        if (code >= 400) throw new Exception("服务器返回 " + code);
+        long total = conn.getContentLengthLong();
+        long done = 0;
+        int lastPct = -1;
         try (InputStream in = conn.getInputStream(); FileOutputStream out = new FileOutputStream(outFile)) {
             byte[] buffer = new byte[8192];
             int read;
-            while ((read = in.read(buffer)) != -1) out.write(buffer, 0, read);
+            while ((read = in.read(buffer)) != -1) {
+                out.write(buffer, 0, read);
+                done += read;
+                if (total > 0) {
+                    int pct = (int) (done * 100 / total);
+                    if (pct != lastPct && (pct % 3 == 0 || pct == 100)) {
+                        lastPct = pct;
+                        reportProgress("download", pct, null);
+                    }
+                }
+            }
         } finally {
             conn.disconnect();
         }
@@ -161,11 +203,6 @@ public class AndroidBridge {
             if (children != null) for (File child : children) deleteRecursive(child);
         }
         file.delete();
-    }
-
-    private String escapeJs(String s) {
-        if (s == null) return "";
-        return s.replace("\\", "\\\\").replace("'", "\\'").replace("\n", " ").replace("\r", " ");
     }
 
     private void sendSpeechResult(String text) {

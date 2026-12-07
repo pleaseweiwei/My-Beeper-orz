@@ -19,10 +19,34 @@
     <link rel="icon" type="image/png" sizes="192x192" href="icon.png">
     <link rel="apple-touch-icon" sizes="192x192" href="icon.png">
     <!-- 外部字体和图标 -->
-    <link href="lib/fonts/gfonts-main.css" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Alex+Brush&family=Montserrat:wght@200;300;400;500;700&family=Playfair+Display:ital,wght@0,400;0,500;0,700;1,400;1,700&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="lib/fonts/gfonts-main.css">
-    <link id="fa-main-css" rel="stylesheet" href="lib/fontawesome/css/all.min.css">
-    <!-- FA local loaded, no fallback needed -->
+    <link id="fa-main-css" rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.2/css/all.min.css" crossorigin="anonymous" referrerpolicy="no-referrer">
+    <script>
+    (function(){
+      function faLoaded(){
+        var i=document.createElement('i');
+        i.className='fas fa-check';
+        i.style.cssText='position:fixed;visibility:hidden;top:-9999px;font-family:unset';
+        document.head.appendChild(i);
+        var ok=window.getComputedStyle(i,'::before').getPropertyValue('font-family').indexOf('Font Awesome')!==-1;
+        document.head.removeChild(i);
+        return ok;
+      }
+      function tryFallback(){
+        if(!faLoaded()){
+          var l=document.createElement('link');
+          l.rel='stylesheet';
+          l.href='https://cdn.jsdelivr.net/npm/@fortawesome/fontawesome-free@6.4.2/css/all.min.css';
+          l.crossOrigin='anonymous';
+          document.head.appendChild(l);
+        }
+      }
+      var el=document.getElementById('fa-main-css');
+      if(el){el.addEventListener('load',function(){setTimeout(tryFallback,300);});el.addEventListener('error',tryFallback);}
+      else{setTimeout(tryFallback,2000);}
+    })();
+    </script>
     
     <!-- 本地样式表 -->
     <link rel="stylesheet" href="css/base.css">
@@ -44,7 +68,7 @@
     <link rel="stylesheet" href="css/files.css">
     <link rel="stylesheet" href="css/forum.css">
         <!-- 新增：读取 DOCX 需要的库 -->
-    <script src="lib/js/mammoth.browser.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.4.21/mammoth.browser.min.js" crossorigin="anonymous"></script>
 
     <!-- [新增] 这里专门用来放你输入的自定义CSS -->
     <style id="dynamic-custom-css">
@@ -101,7 +125,7 @@
     <div class="phone">
         <div class="ambient-bg"></div>
                <!-- === [韩系气泡弹出版] my beeper === -->
-        <link href="lib/fonts/gfonts-quicksand.css" rel="stylesheet">
+        <link href="https://fonts.googleapis.com/css2?family=Quicksand:wght@500;700&display=swap" rel="stylesheet">
         <div id="boot-screen">
             <div class="boot-container">
                 
@@ -1595,8 +1619,8 @@
                       </label>
                     </div>
                     <div class="form-group" style="border-bottom:none;">
-                      <button type="button" class="stg-ps-btn" onclick="forceUpdateAppLossless()" style="width:100%; background:rgba(0,0,0,0.05); color:#555;">
-                        <i class="fas fa-sync-alt"></i> 无损更新并重载缓存
+                      <button type="button" class="stg-ps-btn" onclick="checkAppUpdateManually()" style="width:100%; background:rgba(0,0,0,0.05); color:#555;">
+                        <i class="fas fa-sync-alt"></i> 检查更新
                       </button>
                     </div>
                   </div>
@@ -4505,8 +4529,8 @@
 <script src="js/app_galgame.js"></script>
 <script src="js/app_tracker.js"></script>
 <script src="js/app_novel.js"></script>
-    <script src="lib/js/html2canvas.min.js"></script>
-    <script src="lib/js/Sortable.min.js" crossorigin="anonymous"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
+    <script src="https://cdn.jsdelivr.net/npm/sortablejs@1.15.6/Sortable.min.js" crossorigin="anonymous"></script>
 <script src="js/app_floatpet.js"></script>
 <script src="js/app_sms.js"></script>
 <script src="js/app_phone_call.js"></script>
@@ -8572,30 +8596,81 @@ function switchCsTab(id) {
 
 <script>
 (function() {
+    // 当前网页包版本：每次发新包时 +1（与仓库根目录 version.json 保持一致）。
+    window.__BEEPER_WEB_VERSION__ = 20;
+    var _localVersion = 20;
     var _updateVersion = null;
     var _updateUrl = '';
-    var _defaultUpdateUrl = 'https://github.com/pleaseweiwei/My-Beeper-orz/releases/download/build-17/web_update.zip';
+    var _defaultUpdateUrl = 'https://cdn.jsdelivr.net/gh/pleaseweiwei/My-Beeper-orz@main/web_update.zip';
+    // 备用下载源：GitHub Release 里的同一个更新包
+    var _githubUpdateUrl = 'https://github.com/pleaseweiwei/My-Beeper-orz/releases/download/build-19/web_update.zip';
+    // 远端版本清单：优先 jsDelivr（国内可直连），失败再走 GitHub raw
+    var _remoteMetaUrls = [
+        'https://cdn.jsdelivr.net/gh/pleaseweiwei/My-Beeper-orz@main/version.json',
+        'https://raw.githubusercontent.com/pleaseweiwei/My-Beeper-orz/main/version.json'
+    ];
+
+    // 交给 App 原生层依次尝试的下载地址（用 | 分隔）
+    function buildMirrorList(primary) {
+        var list = [];
+        function add(u) { if (u && list.indexOf(u) === -1) list.push(u); }
+        add(primary);
+        add(_defaultUpdateUrl);
+        add(_githubUpdateUrl);
+        return list.join('|');
+    }
+
+    function setUpdateSub(text) {
+        var sub = document.getElementById('update-notif-sub');
+        if (sub) sub.textContent = text;
+    }
 
     function showUpdateNotif(version, url) {
         _updateVersion = version;
         _updateUrl = url || _defaultUpdateUrl;
+        setUpdateSub('检测到新版本 v' + version + '，点击按钮下载更新（不影响聊天记录）');
         var el = document.getElementById('update-notification');
-        var sub = document.getElementById('update-notif-sub');
-        if (sub) sub.textContent = '启动后检测到更新包，点击按钮下载更新';
         if (el) el.classList.add('show');
     }
 
     window.applyUpdatePackage = function() {
-        if (!_updateUrl) return;
+        var btn = document.querySelector('.update-notif-ok');
+        if (!_updateUrl) _updateUrl = _defaultUpdateUrl;
         if (window.AndroidBridge && typeof window.AndroidBridge.applyWebUpdate === 'function') {
-            window.AndroidBridge.applyWebUpdate(_updateUrl, String(_updateVersion || ''));
+            if (btn) { btn.disabled = true; btn.textContent = '正在下载…'; }
+            setUpdateSub('正在连接下载源…');
+            try {
+                window.AndroidBridge.applyWebUpdate(buildMirrorList(_updateUrl), String(_updateVersion || ''));
+            } catch (e) {
+                setUpdateSub('调用更新失败：' + e);
+                if (btn) { btn.disabled = false; btn.textContent = '去更新'; }
+            }
             return;
         }
-        try {
-            window.location.href = _updateUrl;
-        } catch (e) {
-            window.open(_updateUrl, '_blank');
+        // 浏览器 / 网页版：直接刷新就是最新版
+        setUpdateSub('正在刷新网页…');
+        setTimeout(function() { window.location.reload(); }, 600);
+    };
+
+    // 原生下载/解压进度回调
+    window.__beeperUpdateProgress = function(stage, pct, msg) {
+        var btn = document.querySelector('.update-notif-ok');
+        if (stage === 'download') {
+            if (btn) btn.textContent = pct > 0 ? ('下载中 ' + pct + '%') : '正在下载…';
+            setUpdateSub(pct > 0 ? ('正在下载更新包… ' + pct + '%') : '正在连接下载源…');
+        } else if (stage === 'unzip') {
+            if (btn) btn.textContent = '正在安装…';
+            setUpdateSub('下载完成，正在解压安装…');
+        } else if (stage === 'done') {
+            if (btn) btn.textContent = '完成';
+            setUpdateSub('更新完成，正在重启…');
         }
+    };
+
+    window.__beeperUpdateFailed = function(msg) {
+        var btn = document.querySelector('.update-notif-ok');
+        if (btn) { btn.disabled = false; btn.textContent = '重试'; }
+        setUpdateSub('更新失败：' + (msg || '网络异常') + '。请检查网络后重试。');
     };
 
     window.dismissUpdateNotif = function(permanent) {
@@ -8603,26 +8678,38 @@ function switchCsTab(id) {
         if (el) el.classList.remove('show');
     };
 
-    function compareVersion(a, b) {
-        var na = parseInt(a, 10) || 0;
-        var nb = parseInt(b, 10) || 0;
-        return na - nb;
-    }
-
-    showUpdateNotif('最新更新', _defaultUpdateUrl);
-
-    async function checkRemoteUpdate() {
-        try {
-            var metaResp = await fetch('version.json?ts=' + Date.now(), { cache: 'no-store' });
-            if (!metaResp.ok) return;
-            var meta = await metaResp.json();
-            var remoteVersion = parseInt(meta.version, 10) || 0;
-            var remoteUrl = meta.url || _defaultUpdateUrl;
-            showUpdateNotif(remoteVersion, remoteUrl);
-        } catch (e) {
-            showUpdateNotif(_updateVersion || '最新更新', _defaultUpdateUrl);
+    async function checkRemoteUpdate(manual) {
+        for (var i = 0; i < _remoteMetaUrls.length; i++) {
+            try {
+                var metaResp = await fetch(_remoteMetaUrls[i] + '?ts=' + Date.now(), { cache: 'no-store' });
+                if (!metaResp.ok) continue;
+                var meta = await metaResp.json();
+                var remoteVersion = parseInt(meta.version, 10) || 0;
+                if (remoteVersion > _localVersion) {
+                    showUpdateNotif(remoteVersion, meta.url || _defaultUpdateUrl);
+                    return true;
+                }
+                if (manual) {
+                    if (typeof showToast === 'function') showToast('已经是最新版本 v' + _localVersion);
+                    else alert('已经是最新版本 v' + _localVersion);
+                }
+                return false;
+            } catch (e) {
+                // 换下一个源；全都失败就静默，不打扰正常使用
+            }
         }
+        if (manual) {
+            if (typeof showToast === 'function') showToast('检查更新失败，请检查网络后重试');
+            else alert('检查更新失败，请检查网络后重试');
+        }
+        return false;
     }
+
+    // 设置页的「检查更新」按钮
+    window.checkAppUpdateManually = function() {
+        if (typeof showToast === 'function') showToast('正在检查更新…');
+        checkRemoteUpdate(true);
+    };
 
     if ('serviceWorker' in navigator) {
         navigator.serviceWorker.addEventListener('message', function(event) {
@@ -8634,9 +8721,9 @@ function switchCsTab(id) {
     }
 
     if (document.readyState === 'loading') {
-        document.addEventListener('DOMContentLoaded', checkRemoteUpdate);
+        document.addEventListener('DOMContentLoaded', function() { checkRemoteUpdate(false); });
     } else {
-        setTimeout(checkRemoteUpdate, 0);
+        setTimeout(function() { checkRemoteUpdate(false); }, 0);
     }
 })();
 </script>

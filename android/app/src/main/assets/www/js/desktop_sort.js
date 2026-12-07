@@ -452,15 +452,18 @@
         // 给新页面赋予可拖拽灵魂
         var s = new Sortable(newPage, {
             group: 'desktop',
-            animation: 350,
+            animation: 300,
             easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)',
+            delay: 120,
+            delayOnTouchOnly: true,
+            touchStartThreshold: 6,
             draggable: '.sortable-item',
             ghostClass: 'sortable-ghost',
             dragClass: 'sortable-drag',
             fallbackOnBody: true,
             swap: true,
             swapClass: 'sortable-swap-highlight',
-            swapThreshold: 0.55,
+            swapThreshold: 0.62,
             onStart: function(e) {
                 if ('vibrate' in navigator) navigator.vibrate(50);
                 e.item.style.transform = 'scale(0.85)';
@@ -512,17 +515,18 @@
         document.querySelectorAll('.page').forEach(function (page) {
             var s = new Sortable(page, {
                 group: 'desktop',
-                animation: 350,
+                animation: 300,
                 easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)',
-                delay: 0,
+                delay: 120,
+                delayOnTouchOnly: true,
+                touchStartThreshold: 6,
                 draggable: '.sortable-item',
                 ghostClass: 'sortable-ghost',
                 dragClass: 'sortable-drag',
                 fallbackOnBody: true,
                 swap: true,
                 swapClass: 'sortable-swap-highlight',
-                swapThreshold: 0.55,
-                direction: 'horizontal',
+                swapThreshold: 0.62,
                 onStart: function(e) {
                     if ('vibrate' in navigator) navigator.vibrate(50);
                     e.item.style.transform = 'scale(0.85)';
