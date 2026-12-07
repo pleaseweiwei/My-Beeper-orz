@@ -2149,3 +2149,102 @@ input[type="range"] { accent-color: var(--theme-accent); }
     text-overflow: ellipsis;
     -webkit-font-smoothing: antialiased;
 }
+
+/* ============================================================
+   全局夜间模式（与桌面「夜间版」开关联动）
+   覆盖：聊天/设置/弹窗等所有全屏应用，而不仅是桌面
+   ============================================================ */
+body[data-desktop-mode="night"] {
+    --k-bg: #15161b;
+    --k-card: #24252c;
+    --k-text-dark: #ececf0;
+    --k-text-sub: #9a9aa5;
+    --k-border: 1px solid rgba(255,255,255,.08);
+}
+body[data-desktop-mode="night"] .app-fullscreen-view { color: var(--k-text-dark); }
+
+/* 顶栏（ overrides 里有白色 !important，需要覆盖回去） */
+body[data-desktop-mode="night"] .chat-header,
+body[data-desktop-mode="night"] .settings-header,
+body[data-desktop-mode="night"] .wc-tab-bar {
+    background-color: rgba(21,22,27,.97) !important;
+    border-bottom-color: rgba(255,255,255,.06) !important;
+}
+body[data-desktop-mode="night"] .chat-header i,
+body[data-desktop-mode="night"] .settings-header i { color: #cfcfd6; }
+
+/* 聊天气泡与输入区（用户自选的 bubble-theme 优先级更高，不受影响） */
+body[data-desktop-mode="night"] .message-bubble.received { background: #2a2b33; color: #e6e6eb; }
+body[data-desktop-mode="night"] .message-bubble.sent { background: #3a3b44; color: #fff; }
+body[data-desktop-mode="night"] .chat-input-form { background: #24252c; }
+body[data-desktop-mode="night"] .chat-input-form:focus-within { background: #2a2b33; border-color: #444; }
+body[data-desktop-mode="night"] .chat-input-form input { color: #e6e6eb; }
+body[data-desktop-mode="night"] .chat-input-form input::placeholder { color: #777; }
+body[data-desktop-mode="night"] .chat-time-divider span { background: rgba(255,255,255,.08); color: rgba(255,255,255,.55); }
+
+/* 设置页卡片与控件 */
+body[data-desktop-mode="night"] .stg-card {
+    background: rgba(36,37,44,.92);
+    border-color: rgba(255,255,255,.08);
+    box-shadow: 0 8px 30px rgba(0,0,0,.25);
+}
+body[data-desktop-mode="night"] .stg-card .form-group { border-bottom-color: rgba(255,255,255,.06); }
+body[data-desktop-mode="night"] .stg-card .form-group label { color: #dcdce2; }
+body[data-desktop-mode="night"] .stg-tr-title { color: #e6e6eb; }
+body[data-desktop-mode="night"] .stg-tr-sub { color: #9a9aa5; }
+body[data-desktop-mode="night"] .stg-card input[type="text"],
+body[data-desktop-mode="night"] .stg-card input[type="password"],
+body[data-desktop-mode="night"] .stg-card input[type="number"],
+body[data-desktop-mode="night"] .stg-card select,
+body[data-desktop-mode="night"] .stg-card textarea {
+    background: #2a2b33;
+    color: #e6e6eb;
+    border-color: rgba(255,255,255,.06);
+}
+body[data-desktop-mode="night"] .stg-card input::placeholder,
+body[data-desktop-mode="night"] .stg-card textarea::placeholder { color: #777; }
+body[data-desktop-mode="night"] .stg-preset-zone { background: rgba(255,255,255,.04); }
+body[data-desktop-mode="night"] .stg-preset-zone-label { color: #9a9aa5; }
+body[data-desktop-mode="night"] .stg-ch-left,
+body[data-desktop-mode="night"] .stg-chevron { color: #9a9aa5 !important; }
+
+/* 弹窗 */
+body[data-desktop-mode="night"] .modal-box { background: #24252c; color: #e6e6eb; }
+body[data-desktop-mode="night"] .modal-header { border-bottom-color: rgba(255,255,255,.08); }
+body[data-desktop-mode="night"] .modal-box .form-group label { color: #dcdce2; }
+body[data-desktop-mode="night"] .modal-box input[type="text"],
+body[data-desktop-mode="night"] .modal-box input[type="password"],
+body[data-desktop-mode="night"] .modal-box select,
+body[data-desktop-mode="night"] .modal-box textarea {
+    background: #2a2b33;
+    color: #e6e6eb;
+    border-color: rgba(255,255,255,.08);
+}
+body[data-desktop-mode="night"] .btn-cancel { background: #3a3b44; color: #ddd; }
+
+/* 通用干净输入框（index.html 内联样式里定义的浅色款） */
+body[data-desktop-mode="night"] .pb-clean-input,
+body[data-desktop-mode="night"] .pb-clean-textarea { background: #2a2b33; color: #e6e6eb; }
+body[data-desktop-mode="night"] .pb-clean-input:focus,
+body[data-desktop-mode="night"] .pb-clean-textarea:focus { background: #31323b; }
+
+/* 夜间补漏：设置页整底 / 微信列表与头部小圆钮 / 下拉菜单 */
+body[data-desktop-mode="night"] .settings-view { background: rgba(21,22,27,.94) !important; }
+body[data-desktop-mode="night"] .wc-search-bar { background: #24252c; color: #9a9aa5; box-shadow: none; }
+body[data-desktop-mode="night"] .wc-chat-item,
+body[data-desktop-mode="night"] .wc-contact-row { background: #24252c; }
+body[data-desktop-mode="night"] .wc-header-icons i { background: #2a2b33 !important; color: #cfcfd6 !important; }
+body[data-desktop-mode="night"] .wc-plus-dropdown { background: #24252c !important; border-color: rgba(255,255,255,.08) !important; }
+body[data-desktop-mode="night"] .wc-menu-option { color: #e6e6eb; }
+body[data-desktop-mode="night"] .wc-menu-option:hover { background: rgba(255,255,255,.06); }
+
+/* 夜间：聊天/聊天设置/线下/音乐等全屏页整底 */
+body[data-desktop-mode="night"] .chat-view,
+body[data-desktop-mode="night"] .chat-settings-page-view,
+body[data-desktop-mode="night"] .offline-mode-view,
+body[data-desktop-mode="night"] .music-player-view,
+body[data-desktop-mode="night"] .pay-sub-page {
+    background: #15161b !important;
+    color: #ececf0;
+}
+body[data-desktop-mode="night"] .chat-messages { background: transparent !important; }
