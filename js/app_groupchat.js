@@ -677,6 +677,19 @@ window.sendGroupMessageToAI = async function (userMessage) {
         // 长期记忆（对话总结）
         const longTermMemoryStr = group.longTermSummary ? `\n[长期记忆摘要]\n${group.longTermSummary}` : '';
 
+        // 记忆卡片：按当前话题召回，重要/未完成优先（群聊版）
+        let memoryCardsStr = '';
+        if (Array.isArray(group.summaries) && group.summaries.length && typeof selectRelevantMemories === 'function') {
+            const gset = group.settings || {};
+            const limit = Math.max(1, Math.min(8, parseInt(gset.memoryRetrievalLimit, 10) || 4));
+            const maxChars = Math.max(200, Math.min(4000, parseInt(gset.memoryRetrievalChars, 10) || 1000));
+            const recalled = selectRelevantMemories(group.summaries, userMessage, { limit, maxChars });
+            if (recalled.length) {
+                memoryCardsStr = '\n[群聊记忆卡片（按相关度召回，重要/未完成优先）]\n' +
+                    recalled.map((m, i) => `${i + 1}. ${m.text}${m.status === 'pending' ? '（待完成）' : ''}`).join('\n');
+            }
+        }
+
         // 获取互通记忆情报
         let linkedMemoryCtx = '';
         if (typeof buildLinkedMemoryContext === 'function') {
@@ -753,7 +766,7 @@ ${membersInfo || '暂无成员信息'}
 ${myPersonaStr}
 ${anonNote}${atNote}
 ${announcementStr}
-${worldStr}${longTermMemoryStr}${linkedMemoryCtx}
+${worldStr}${longTermMemoryStr}${memoryCardsStr}${linkedMemoryCtx}
 \n[文风要求]\n${writingStyleText}
 
 [近期群聊记录]
@@ -952,6 +965,11 @@ ${historyText || '(暂无历史记录)'}
         setTimeout(() => {
             checkAndGenerateGroupSummary(targetGroupId);
         }, cumulativeDelay + 2000);
+
+        // 触发群聊自动记忆整理（与单聊共用记忆管家）
+        if (typeof scheduleAutoMemoryReview === 'function') {
+            scheduleAutoMemoryReview(targetGroupId, userMessage, rawReply, { user: myName, character: '群友' }, 'group');
+        }
 
     } catch (e) {
         document.getElementById(loadingId)?.remove();
@@ -2617,6 +2635,11 @@ window.openGroupSettingsPage = function (groupId) {
     if (replyMin) replyMin.value = settings.replyMin || 1;
     if (replyMax) replyMax.value = settings.replyMax || 5;
     if (announcement) announcement.value = group.announcement || '';
+    const autoMemoryToggle = document.getElementById('gs-auto-memory-toggle');
+    if (autoMemoryToggle) {
+        autoMemoryToggle.checked = settings.autoMemoryManager !== false;
+        document.getElementById('gs-auto-memory-interval').value = settings.autoMemoryReviewInterval || 10;
+    }
 
     // MEMORY LINK
     renderGsLinkMemoryList(group);
@@ -2714,6 +2737,8 @@ window.saveGroupSettings = async function () {
     group.settings.memoryLimit = parseInt(document.getElementById('gs-memory-limit')?.value || '20');
     group.settings.replyMin = parseInt(document.getElementById('gs-reply-min')?.value || '1');
     group.settings.replyMax = parseInt(document.getElementById('gs-reply-max')?.value || '5');
+    group.settings.autoMemoryManager = document.getElementById('gs-auto-memory-toggle')?.checked !== false;
+    group.settings.autoMemoryReviewInterval = Math.max(1, Math.min(20, parseInt(document.getElementById('gs-auto-memory-interval')?.value || '10')));
     group.announcement = document.getElementById('gs-announcement')?.value || '';
 
     // Link memory

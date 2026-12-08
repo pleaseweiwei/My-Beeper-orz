@@ -2764,7 +2764,7 @@ async function sendMessageToAI(userMessage, options = {}) {
     const settings = JSON.parse(settingsJSON);
     const activePreset = getActiveGenerationPreset();
     const activePresetScripts = activePreset && Array.isArray(activePreset.regexScripts) ? activePreset.regexScripts : [];
-    
+
     // 预览只组装 Prompt，不创建 loading，也不中止正在进行的生成
     const loadingId = 'loading-' + Date.now();
     let loadingBubble = null;
@@ -2909,7 +2909,7 @@ if (targetChatType !== 'group') {
           addPromptBlock('character_core', `
 ### **【第一部分：角色核心设定】**
 你现在将扮演一个名为“**${charName}**”的角色。
-- **核心人设**: 
+- **核心人设**:
 ${_charCoreText}
 `);
         addPromptBlock('relation_anchor', `
@@ -8548,47 +8548,84 @@ window.handleMenuAction = function(action) {
     if (menuEl) menuEl.classList.remove('show');
 }
 
-let memoryReviewRunning = false;
-function scheduleAutoMemoryReview(chatId, userMessage, aiReply, names = {}) {
-    const friend = friendsData[chatId];
-    if (!friend || currentChatType !== 'single') return;
-    const settings = friend.chatSettings || {};
-    if (settings.autoMemoryManager === false) return;
-    const totalTurns = friend.totalTurns || 0;
-    const lastReview = friend.lastMemoryReviewTurn || 0;
-    const interval = Math.max(1, Math.min(20, parseInt(settings.autoMemoryReviewInterval, 10) || 10));
-    if (totalTurns - lastReview < interval || memoryReviewRunning) return;
-    setTimeout(() => runAutoMemoryReview(chatId, userMessage, aiReply, names), 1000);
+function ensureGroupSummaryFields(group) {
+    if (!group) return;
+    if (!Array.isArray(group.summaries)) group.summaries = [];
+    if (!group.settings) group.settings = {};
 }
 
-async function runAutoMemoryReview(chatId, userMessage, aiReply, names = {}) {
+/* 统一单聊(friendsData)与群聊(groupsData)的记忆容器，后续操作只面向 ms.store / ms.save */
+function getMemoryContainer(chatId, chatType) {
+    const type = chatType || (typeof currentChatType !== 'undefined' ? currentChatType : 'single');
+    if (type === 'group' && typeof groupsData !== 'undefined' && groupsData[chatId]) {
+        const group = groupsData[chatId];
+        ensureGroupSummaryFields(group);
+        return {
+            kind: 'group',
+            store: group,
+            settings: group.settings || {},
+            save: () => (typeof saveGroupsData === 'function' ? saveGroupsData() : Promise.resolve()),
+            names: { user: group.myNickname || '我', character: '群友' }
+        };
+    }
+    const friend = friendsData[chatId];
+    if (!friend) return null;
+    ensureFriendSummaryFields(friend);
+    return {
+        kind: 'single',
+        store: friend,
+        settings: friend.chatSettings || {},
+        save: () => saveFriendsData(),
+        names: null
+    };
+}
+
+function currentMemoryStore() {
+    return getMemoryContainer(currentChatId, currentChatType);
+}
+
+let memoryReviewRunning = false;
+function scheduleAutoMemoryReview(chatId, userMessage, aiReply, names, chatType) {
+    const ms = getMemoryContainer(chatId, chatType);
+    if (!ms || ms.settings.autoMemoryManager === false || memoryReviewRunning) return;
+    setTimeout(() => runAutoMemoryReview(chatId, userMessage, aiReply, names, chatType), 1000);
+}
+
+async function runAutoMemoryReview(chatId, userMessage, aiReply, names, chatType) {
     if (memoryReviewRunning) return;
+    const ms = getMemoryContainer(chatId, chatType);
+    if (!ms || typeof buildMemoryReviewPrompt !== 'function' || typeof parseMemoryReviewResponse !== 'function') return;
+    let totalTurns = 0;
+    let recent = [];
+    try {
+        const history = await loadChatHistory(chatId);
+        totalTurns = (history || []).length;
+        if (ms.kind === 'single' && ms.store.totalTurns) totalTurns = ms.store.totalTurns;
+        const interval = Math.max(1, Math.min(20, parseInt(ms.settings.autoMemoryReviewInterval, 10) || 10));
+        if (totalTurns - (ms.store.lastMemoryReviewTurn || 0) < interval) return;
+        recent = (history || []).slice(-14).map(message => {
+            if (ms.kind === 'group') {
+                return { role: message.type === 'sent' ? 'user' : 'ai', text: `${message.senderName || '群友'}：${message.text}` };
+            }
+            return { role: message.type === 'sent' ? 'user' : 'ai', text: message.text };
+        });
+    } catch (_) { return; }
     memoryReviewRunning = true;
     try {
-        const friend = friendsData[chatId];
-        if (!friend || typeof buildMemoryReviewPrompt !== 'function' || typeof parseMemoryReviewResponse !== 'function') return;
-        ensureFriendSummaryFields(friend);
-        let recent = [];
-        try {
-            const history = await loadChatHistory(chatId);
-            recent = (history || []).slice(-14).map(message => ({
-                role: message.type === 'sent' ? 'user' : 'ai',
-                text: message.text
-            }));
-        } catch (_) {}
-        const memoryList = friend.summaries.map((item, index) => ({
+        const store = ms.store;
+        const memoryList = (store.summaries || []).map((item, index) => ({
             index, id: item.id, kind: item.kind, status: item.status, text: item.text
         }));
-        const totalTurns = friend.totalTurns || 0;
-        friend.lastMemoryReviewTurn = totalTurns;
-        const response = await callAiForSpecialTask(buildMemoryReviewPrompt(memoryList, recent, names));
+        store.lastMemoryReviewTurn = totalTurns;
+        const reviewNames = names && names.user ? names : ms.names;
+        const response = await callAiForSpecialTask(buildMemoryReviewPrompt(memoryList, recent, reviewNames));
         const operations = parseMemoryReviewResponse(response);
-        if (!operations.length) { await saveFriendsData(); return; }
-        const snapshot = JSON.parse(JSON.stringify(friend.summaries));
-        const changes = applyMemoryOperations(friend, operations);
-        await saveFriendsData();
+        if (!operations.length) { await ms.save(); return; }
+        const snapshot = JSON.parse(JSON.stringify(store.summaries || []));
+        const changes = applyMemoryOperations(store, operations);
+        await ms.save();
         if (changes.length) {
-            if (currentChatId === chatId && typeof showMemoryReviewToast === 'function') showMemoryReviewToast(changes, snapshot, chatId);
+            if (currentChatId === chatId && typeof showMemoryReviewToast === 'function') showMemoryReviewToast(changes, snapshot, chatId, chatType);
             if (document.getElementById('summaryApp') && document.getElementById('summaryApp').style.display === 'flex') renderSummaryUI();
         }
     } catch (error) {
@@ -8598,7 +8635,7 @@ async function runAutoMemoryReview(chatId, userMessage, aiReply, names = {}) {
     }
 }
 
-window.showMemoryReviewToast = function(changes, snapshot, chatId) {
+window.showMemoryReviewToast = function(changes, snapshot, chatId, chatType) {
     const old = document.getElementById('memory-review-toast');
     if (old) old.remove();
     const toast = document.createElement('div');
@@ -8614,10 +8651,10 @@ window.showMemoryReviewToast = function(changes, snapshot, chatId) {
     button.textContent = '撤销';
     button.style.cssText = 'margin-top:8px;border:none;background:rgba(255,255,255,.15);color:#fff;border-radius:999px;padding:6px 12px;cursor:pointer;font-size:12px;';
     button.addEventListener('click', () => {
-        const friend = friendsData[chatId];
-        if (friend) {
-            friend.summaries = JSON.parse(JSON.stringify(snapshot));
-            saveFriendsData().then(() => {
+        const ms = getMemoryContainer(chatId, chatType);
+        if (ms) {
+            ms.store.summaries = JSON.parse(JSON.stringify(snapshot));
+            ms.save().then(() => {
                 if (document.getElementById('summaryApp') && document.getElementById('summaryApp').style.display === 'flex') renderSummaryUI();
             });
         }
@@ -8632,17 +8669,17 @@ window.showMemoryReviewToast = function(changes, snapshot, chatId) {
 
 window.rememberCurrentMessage = async function() {
     const target = currentMenuTarget;
-    if (!target || !currentChatId || currentChatType !== 'single') return;
-    const friend = friendsData[currentChatId];
-    if (!friend) return;
+    if (!target || !currentChatId) return;
+    const ms = currentMemoryStore();
+    if (!ms) return;
     const text = prompt('要让 TA 记住什么？可以直接纠正原话：', String(target.text || '').slice(0, 500));
     if (text === null || !text.trim()) return;
-    ensureFriendSummaryFields(friend);
-    friend.summaries.push(createMemoryCard(text.trim(), {
+    if (ms.kind === 'single') ensureFriendSummaryFields(ms.store); else ensureGroupSummaryFields(ms.store);
+    ms.store.summaries.push(createMemoryCard(text.trim(), {
         kind: 'manual', pinned: true, status: 'active',
         startTurn: 0, endTurn: 0, sourceMessageId: target.id
     }));
-    await saveFriendsData();
+    await ms.save();
     alert('已加入重要记忆，之后每次聊天都会优先带上。');
 };
 
@@ -10342,7 +10379,7 @@ window.handleImportPresets = function(input) {
                         max_tokens: p.openai_max_tokens
                     };
                 }
-                
+
                 // 1. 基础字段映射
                 if (p.system_prompt && !p.systemPrompt) p.systemPrompt = p.system_prompt;
                 if (p.description && !p.systemPrompt) p.systemPrompt = p.description;
@@ -10374,7 +10411,7 @@ window.handleImportPresets = function(input) {
                     if ((!p.name || p.name === fileName) && firstNamedPrompt && firstNamedPrompt.name) {
                         p.name = firstNamedPrompt.name;
                     }
-                    
+
                     // 将启用的部分拼合成用于 AI 发送的实际 System Prompt
                     p.systemPrompt = p.prompts.filter(pr => pr.enabled).map(pr => pr.content).join('\n\n');
                     
@@ -11620,11 +11657,27 @@ window.closeSummaryPage = function() {
 }
 
 // 2. 渲染UI (支持异步获取历史记录轮数)
+let currentMemoryFilter = 'all';
+
+function updateMemoryFilterButtons(active, items) {
+    const list = Array.isArray(items) ? items : [];
+    document.querySelectorAll('[data-memory-filter]').forEach(btn => {
+        const f = btn.getAttribute('data-memory-filter');
+        const isActive = f === active;
+        btn.style.background = isActive ? '#4a90e2' : '#f2f2f2';
+        btn.style.color = isActive ? '#fff' : '#555';
+        const count = f === 'all' ? list.length : list.filter(i => memoryMatchesFilter(i, f)).length;
+        const countEl = btn.querySelector('.mf-count');
+        if (countEl) countEl.textContent = count;
+    });
+}
+
 async function renderSummaryUI() {
-    const friend = friendsData[currentChatId];
-    if (!friend) return;
-ensureFriendSummaryFields(friend);
-    // --- A. 渲染设置数据 ---
+    const ms = currentMemoryStore();
+    if (!ms) return;
+    const friend = ms.store;
+    if (ms.kind === 'single') ensureFriendSummaryFields(friend); else ensureGroupSummaryFields(friend);
+    // --- A. 渲染设置数据（单聊总结配置；群聊仅展示不生效） ---
     const config = friend.summaryConfig || { turnCount: 20, wordCount: 200, prompt: '' };
     document.getElementById('summary-turn-count').value = config.turnCount;
     document.getElementById('summary-word-count').value = config.wordCount;
@@ -11632,44 +11685,41 @@ ensureFriendSummaryFields(friend);
 
     // --- B. 计算当前轮数进度 ---
     const history = await loadChatHistory(currentChatId);
-    const totalTurns = history.length;
+    const totalTurns = (history || []).length;
     document.getElementById('current-total-turns').innerText = totalTurns;
 
-    // 遍历已有总结，找出总结到了第几轮
     let lastTurn = 0;
     if (friend.summaries && friend.summaries.length > 0) {
-        // 获取所有总结中记录的最大 endTurn
         const endTurns = friend.summaries.map(s => parseInt(s.endTurn) || 0);
         lastTurn = Math.max(...endTurns);
     }
     document.getElementById('last-summarized-turn').innerText = lastTurn;
 
-    // 智能预填手动提取的输入框
     const startInput = document.getElementById('manual-sum-start');
     const endInput = document.getElementById('manual-sum-end');
-    // 默认从上次总结的下一轮开始，到当前最新轮结束
     startInput.value = (lastTurn < totalTurns) ? lastTurn + 1 : totalTurns;
     endInput.value = totalTurns;
 
-    // --- C. 渲染总结列表 ---
+    // --- C. 渲染总结列表（支持类型筛选） ---
     const summaryContainer = document.getElementById('summary-list-container');
     summaryContainer.innerHTML = '';
-    if (friend.summaries && friend.summaries.length > 0) {
-        // 倒序渲染，最新的总结在最上面
-        [...friend.summaries].reverse().forEach((summary) => {
-            // 找出它在原数组中的真实索引，以便保存和删除时不出错
-            const realIndex = friend.summaries.indexOf(summary);
+    const allSummaries = friend.summaries || [];
+    if (typeof updateMemoryFilterButtons === 'function') updateMemoryFilterButtons(currentMemoryFilter, allSummaries);
+    const filtered = allSummaries.filter(item => memoryMatchesFilter(item, currentMemoryFilter));
+    if (filtered.length > 0) {
+        [...filtered].reverse().forEach((summary) => {
+            const realIndex = allSummaries.indexOf(summary);
             const item = createEditableItem(realIndex, summary.text, 'summary', summary.startTurn, summary.endTurn, summary);
             summaryContainer.appendChild(item);
         });
     } else {
-        summaryContainer.innerHTML = '<div class="summary-empty-state">大脑空空，暂无记忆</div>';
+        summaryContainer.innerHTML = '<div class="summary-empty-state">该分类下暂无记忆</div>';
     }
 
-    // --- D. 渲染关系进度 ---
+    // --- D. 渲染关系进度（仅单聊） ---
     const relContainer = document.getElementById('relationship-log-container');
     relContainer.innerHTML = '';
-    if (friend.relationshipLog && friend.relationshipLog.length > 0) {
+    if (ms.kind === 'single' && friend.relationshipLog && friend.relationshipLog.length > 0) {
         [...friend.relationshipLog].reverse().forEach((log) => {
             const realIndex = friend.relationshipLog.indexOf(log);
             const item = createEditableItem(realIndex, log.text, 'relationship');
@@ -11690,6 +11740,7 @@ function createEditableItem(index, text, type, startTurn = null, endTurn = null,
     } else if (type === 'relationship') {
         badges.push('重大事件');
     }
+    if (type === 'summary' && memory && memory.kind && memory.kind !== 'event') badges.push(getMemoryKindLabel(memory.kind));
     if (memory && memory.pinned) badges.push('重要');
     if (memory && memory.status === 'pending') badges.push('未完成');
     if (memory && memory.status === 'done') badges.push('已完成');
@@ -11714,19 +11765,21 @@ function createEditableItem(index, text, type, startTurn = null, endTurn = null,
 }
 
 window.toggleMemoryPinned = async function(index) {
-    const memory = friendsData[currentChatId] && friendsData[currentChatId].summaries[index];
+    const ms = currentMemoryStore();
+    const memory = ms && ms.store.summaries && ms.store.summaries[index];
     if (!memory) return;
     memory.pinned = memory.pinned !== true;
-    await saveFriendsData();
+    await ms.save();
     renderSummaryUI();
 };
 
 window.toggleMemoryStatus = async function(index) {
-    const memory = friendsData[currentChatId] && friendsData[currentChatId].summaries[index];
+    const ms = currentMemoryStore();
+    const memory = ms && ms.store.summaries && ms.store.summaries[index];
     if (!memory) return;
     memory.status = memory.status === 'pending' ? 'done' : 'pending';
     if (memory.status === 'pending') memory.kind = 'pending';
-    await saveFriendsData();
+    await ms.save();
     renderSummaryUI();
 };
 
@@ -11744,17 +11797,19 @@ ensureFriendSummaryFields(friendsData[currentChatId]);
 }
 
 window.saveItem = function(index, type, buttonEl) {
-    const friend = friendsData[currentChatId];
+    const ms = currentMemoryStore();
+    if (!ms) return;
+    const friend = ms.store;
     // 这里因为 HTML 类名变了，所以匹配的类名也要改成新的
     const itemEl = buttonEl.closest('.sk-memory-item');
     const newText = itemEl.querySelector('.sk-memory-textarea').value;
 
-    if (type === 'summary' && friend.summaries[index]) {
+    if (type === 'summary' && friend.summaries && friend.summaries[index]) {
         friend.summaries[index].text = newText;
-    } else if (type === 'relationship' && friend.relationshipLog[index]) {
+    } else if (type === 'relationship' && friend.relationshipLog && friend.relationshipLog[index]) {
         friend.relationshipLog[index].text = newText;
     }
-    saveFriendsData();
+    ms.save();
     
     // 给个绿色的视觉反馈
     buttonEl.style.color = '#07c160';
@@ -11763,7 +11818,9 @@ window.saveItem = function(index, type, buttonEl) {
 
 window.deleteItem = async function(index, type, buttonEl) {
     if (!confirm('确定彻底抹除这段记忆吗？不可恢复。')) return;
-    const friend = friendsData[currentChatId];
+    const ms = currentMemoryStore();
+    if (!ms) return;
+    const friend = ms.store;
     
     if (type === 'summary' && friend.summaries) {
         friend.summaries.splice(index, 1);
@@ -11771,18 +11828,20 @@ window.deleteItem = async function(index, type, buttonEl) {
         friend.relationshipLog.splice(index, 1);
     }
     
-    await saveFriendsData();
+    await ms.save();
     // 重新渲染，确保轮数计算正确
     renderSummaryUI(); 
 }
 
 window.addNewSummaryItem = function() {
-    const friend = friendsData[currentChatId];
-    if (!friend.summaries) friend.summaries = [];
+    const ms = currentMemoryStore();
+    if (!ms) return;
+    const friend = ms.store;
+    if (!Array.isArray(friend.summaries)) friend.summaries = [];
     friend.summaries.push(createMemoryCard('手动编写的补充记忆...', {
         kind: 'manual', startTurn: 0, endTurn: 0
     }));
-    saveFriendsData();
+    ms.save();
     renderSummaryUI();
 }
 
@@ -11798,15 +11857,38 @@ window.addRelationshipLog = function() {
 window.clearAllSummaries = async function() {
     if (!confirm('⚠️ 警告！\n\n确定要一键清空所有的【剧情总结】和【关系跃升事件】吗？\n清空后 AI 将彻底失去对历史大纲的记忆，且此操作不可逆！')) return;
     
-    const friend = friendsData[currentChatId];
-    if (friend) {
-        friend.summaries = [];
-        friend.relationshipLog = [];
-        await saveFriendsData();
+    const ms = currentMemoryStore();
+    if (ms) {
+        ms.store.summaries = [];
+        if (ms.kind === 'single') ms.store.relationshipLog = [];
+        await ms.save();
         renderSummaryUI();
         alert('脑白金洗礼完成，历史记忆已全部清空。');
     }
 }
+
+// === 记忆类型筛选 & 合并重复 ===
+window.setMemoryFilter = function(filter) {
+    currentMemoryFilter = filter || 'all';
+    renderSummaryUI();
+};
+
+window.mergeDuplicateMemories = async function() {
+    const ms = currentMemoryStore();
+    if (!ms) return;
+    const friend = ms.store;
+    if (!Array.isArray(friend.summaries) || !friend.summaries.length) return alert('暂无可合并的记忆');
+    const before = friend.summaries.length;
+    const snapshot = JSON.parse(JSON.stringify(friend.summaries));
+    const result = dedupeMemories(friend.summaries);
+    const merged = before - result.items.length;
+    if (!merged) return alert('没有发现重复记忆');
+    if (!confirm(`发现 ${merged} 条重复记忆，合并后剩 ${result.items.length} 条？\n（重要记忆和不同状态的记忆不会被合并）`)) return;
+    friend.summaries = result.items;
+    await ms.save();
+    if (typeof showMemoryReviewToast === 'function') showMemoryReviewToast(result.changes, snapshot, currentChatId, currentChatType);
+    renderSummaryUI();
+};
 
 // =========================================
 // 4. 触发总结的核心引擎 (手动/自动公用)

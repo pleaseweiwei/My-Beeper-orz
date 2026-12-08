@@ -165,6 +165,30 @@ async function main() {
         assert.equal(JSON.stringify(friend.summaries[2].keywords), JSON.stringify(['外卖', '饮食']));
     });
 
+    await test('记忆类型标签、筛选与重复合并', () => {
+        const sandbox = { console, window: {} };
+        vm.createContext(sandbox);
+        vm.runInContext(read('js/chat_memory.js'), sandbox);
+        assert.equal(sandbox.getMemoryKindLabel('preference'), '偏好');
+        assert.equal(sandbox.getMemoryKindLabel('unknown'), '事件');
+        const items = [
+            sandbox.createMemoryCard('我不喜欢吃香菜', { kind: 'preference' }),
+            sandbox.createMemoryCard('答应下周去海边', { kind: 'promise', status: 'pending' }),
+            sandbox.createMemoryCard('我不喜欢吃香菜。', { kind: 'preference' }),
+            sandbox.createMemoryCard('重要记忆', { pinned: true }),
+            sandbox.createMemoryCard('已经解决', { status: 'done' })
+        ];
+        assert.ok(sandbox.memoryMatchesFilter(items[0], 'preference'));
+        assert.ok(!sandbox.memoryMatchesFilter(items[0], 'pending'));
+        assert.ok(sandbox.memoryMatchesFilter(items[3], 'pinned'));
+        const result = sandbox.dedupeMemories(items);
+        assert.equal(result.items.length, 4);
+        assert.ok(result.changes.some(c => c.startsWith('合并')));
+        assert.ok(result.items.some(i => i.text === '重要记忆'));
+        assert.ok(result.items.some(i => i.text === '答应下周去海边'));
+        assert.ok(result.items.some(i => i.text === '已经解决'));
+    });
+
     await test('正则区分提示词阶段与 markdownOnly 展示阶段', () => {
         const localStorage = createStore();
         localStorage.setItem('myCoolPhone_aiSettings', JSON.stringify({ activePresetId: 'p' }));
@@ -243,7 +267,7 @@ async function main() {
     });
 
     await test('Android 共有资源与关键聊天逻辑保持同步', () => {
-        for (const relative of ['js/chat_macros.js', 'js/chat_reasoning.js', 'js/chat_stream.js', 'js/chat_memory.js', 'js/chat_memory_manager.js', 'css/modules.css']) {
+        for (const relative of ['js/chat_macros.js', 'js/chat_reasoning.js', 'js/chat_stream.js', 'js/chat_memory.js', 'js/chat_memory_manager.js', 'js/app_groupchat.js', 'css/modules.css']) {
             assert.equal(read(relative), read('android/app/src/main/assets/www', relative), `${relative} 与 Android 不一致`);
         }
         const androidApps = read('android/app/src/main/assets/www/js/apps.js');
@@ -260,8 +284,18 @@ async function main() {
             assert.ok(source.includes('window.openPromptPreview = async function()'), '缺少 Prompt 预览入口');
             assert.ok(source.includes('window.rememberCurrentMessage = async function()'), '缺少手动记忆入口');
             assert.ok(source.includes("row.item.status !== 'pending'"), '自动合并未保护未完成记忆');
-            assert.ok(source.includes('parseInt(settings.autoMemoryReviewInterval, 10) || 10'), '自动记忆默认轮数不是 10');
+            assert.ok(source.includes('autoMemoryReviewInterval, 10) || 10'), '自动记忆默认轮数不是 10');
+            assert.ok(source.includes('function getMemoryContainer('), '缺少记忆容器抽象');
+            assert.ok(source.includes('window.setMemoryFilter ='), '缺少记忆筛选入口');
+            assert.ok(source.includes('window.mergeDuplicateMemories ='), '缺少合并重复入口');
         }
+        const groupSource = read('js/app_groupchat.js');
+        const androidGroup = read('android/app/src/main/assets/www/js/app_groupchat.js');
+        assert.equal(groupSource, androidGroup, 'app_groupchat.js 与 Android 不一致');
+        assert.ok(groupSource.includes('scheduleAutoMemoryReview(targetGroupId'), '群聊未接入自动记忆调度');
+        assert.ok(groupSource.includes("'group'"), '群聊调度未标记 group 类型');
+        assert.ok(groupSource.includes('memoryCardsStr'), '群聊提示词未注入记忆卡片');
+        assert.ok(groupSource.includes('gs-auto-memory-toggle'), '群聊设置未加载自动记忆开关');
         for (const html of [read('index.html'), read('android/app/src/main/assets/www/index.html')]) {
             const macros = html.indexOf('js/chat_macros.js');
             const reasoning = html.indexOf('js/chat_reasoning.js');
@@ -277,6 +311,9 @@ async function main() {
             assert.ok(html.includes('id="menu-btn-remember"'), '缺少“让 TA 记住”菜单');
             assert.ok(html.includes('id="cs-auto-memory-toggle"'), '缺少自动记忆开关');
             assert.ok(html.includes('id="cs-auto-memory-interval" min="1" max="20" value="10"'), '自动记忆默认输入值不是 10');
+            assert.ok(html.includes('data-memory-filter="all"'), '缺少记忆筛选按钮');
+            assert.ok(html.includes('onclick="mergeDuplicateMemories()"'), '缺少合并重复按钮');
+            assert.ok(html.includes('id="gs-auto-memory-toggle"'), '缺少群聊自动记忆开关');
         }
     });
 

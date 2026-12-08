@@ -80,7 +80,75 @@ function selectRelevantMemories(items, query, options = {}) {
     });
 }
 
+const MEMORY_KIND_LABELS = {
+    fact: '事实', preference: '偏好', event: '事件', promise: '约定',
+    relationship: '关系', open_loop: '线索', mistake: '错误', manual: '手动', pending: '未完成'
+};
+
+function getMemoryKindLabel(kind) {
+    return MEMORY_KIND_LABELS[kind] || '事件';
+}
+
+function memoryMatchesFilter(item, filter) {
+    if (!filter || filter === 'all' || !item) return filter === 'all' || !filter;
+    if (filter === 'pinned') return item.pinned === true;
+    if (filter === 'pending') return item.status === 'pending';
+    if (filter === 'done') return item.status === 'done';
+    return item.kind === filter;
+}
+
+function normalizeMemoryText(text) {
+    return String(text || '').toLowerCase()
+        .replace(/[\s，。！？、,.!?;:：；""''""''（）()【】\[\]…—\-_/\\|*~`'<>]+/g, '');
+}
+
+function memoryCharJaccard(a, b) {
+    if (!a || !b) return 0;
+    const sa = new Set(a), sb = new Set(b);
+    let inter = 0;
+    for (const c of sa) if (sb.has(c)) inter++;
+    const union = sa.size + sb.size - inter;
+    return union ? inter / union : 0;
+}
+
+/* 合并高度重复的记忆：保留较长文本，合并 keywords；钉住的与状态不同的不合并 */
+function dedupeMemories(items) {
+    const list = Array.isArray(items) ? items.slice() : [];
+    const removed = new Set();
+    const changes = [];
+    for (let i = 0; i < list.length; i++) {
+        if (removed.has(i)) continue;
+        const a = list[i];
+        if (!a || a.pinned === true) continue;
+        const na = normalizeMemoryText(a.text);
+        if (na.length < 4) continue;
+        for (let j = i + 1; j < list.length; j++) {
+            if (removed.has(j)) continue;
+            const b = list[j];
+            if (!b || b.pinned === true) continue;
+            if ((a.status || 'active') !== (b.status || 'active')) continue;
+            const nb = normalizeMemoryText(b.text);
+            if (nb.length < 4) continue;
+            let isDuplicate = false;
+            if (na === nb) isDuplicate = true;
+            else if ((na.includes(nb) && nb.length >= 6) || (nb.includes(na) && na.length >= 6)) isDuplicate = true;
+            else if (na.length >= 6 && nb.length >= 6 && memoryCharJaccard(na, nb) >= 0.85) isDuplicate = true;
+            if (!isDuplicate) continue;
+            const keep = a.text.length >= b.text.length ? a : b;
+            const drop = keep === a ? b : a;
+            const kws = new Set([].concat(keep.keywords || [], drop.keywords || []).filter(Boolean));
+            keep.keywords = Array.from(kws);
+            changes.push(`合并：${drop.text}`);
+            removed.add(list.indexOf(drop));
+        }
+    }
+    return { items: list.filter((_, idx) => !removed.has(idx)), changes };
+}
+
 window.tokenizeChatMemory = tokenizeChatMemory;
 window.createMemoryCard = createMemoryCard;
 window.inferMemoryCardState = inferMemoryCardState;
 window.selectRelevantMemories = selectRelevantMemories;
+window.getMemoryKindLabel = getMemoryKindLabel;
+window.memoryMatchesFilter = memoryMatchesFilter;
+window.dedupeMemories = dedupeMemories;

@@ -4266,6 +4266,24 @@
                 </div>
             </div>
 
+            <div class="cs-label">MEMORY</div>
+            <div class="cs-white-card">
+                <div class="cs-row">
+                    <div style="flex:1;">
+                        <div class="cs-row-label">AI 自动整理记忆</div>
+                        <div class="cs-row-sub">每隔几轮自动判断新增、更新、完成和删除，可撤销</div>
+                    </div>
+                    <label style="flex-shrink:0;display:flex;align-items:center;gap:8px;font-size:calc(11px * var(--font-scale));color:#888;">每
+                        <input type="number" id="gs-auto-memory-interval" min="1" max="20" value="10" style="width:52px;text-align:center;border:1px solid #eee;border-radius:10px;padding:8px;background:#f9f9f9;outline:none;">
+                        轮
+                    </label>
+                    <label class="switch" style="margin:0;flex-shrink:0;">
+                        <input type="checkbox" id="gs-auto-memory-toggle">
+                        <span class="slider round"></span>
+                    </label>
+                </div>
+            </div>
+
             <div class="cs-label">MEMORY LINK</div>
             <div class="cs-white-card">
                 <div class="cs-col">
@@ -6167,6 +6185,16 @@ function switchCsTab(id) {
             <div class="sk-section-header">
                 <span><i class="fas fa-book-open"></i> 剧情记忆存档</span>
                 <button class="sk-icon-btn" onclick="addNewSummaryItem()" title="手写补充"><i class="fas fa-plus"></i></button>
+            </div>
+            <div style="display:flex;flex-wrap:wrap;gap:6px;margin:10px 0 12px;align-items:center;">
+                <button type="button" data-memory-filter="all" onclick="setMemoryFilter('all')" style="border:none;border-radius:999px;padding:4px 10px;font-size:calc(11px * var(--font-scale));cursor:pointer;font-weight:600;background:#f2f2f2;color:#555;">全部 <span class="mf-count">0</span></button>
+                <button type="button" data-memory-filter="pinned" onclick="setMemoryFilter('pinned')" style="border:none;border-radius:999px;padding:4px 10px;font-size:calc(11px * var(--font-scale));cursor:pointer;font-weight:600;background:#f2f2f2;color:#555;">重要 <span class="mf-count">0</span></button>
+                <button type="button" data-memory-filter="pending" onclick="setMemoryFilter('pending')" style="border:none;border-radius:999px;padding:4px 10px;font-size:calc(11px * var(--font-scale));cursor:pointer;font-weight:600;background:#f2f2f2;color:#555;">未完成 <span class="mf-count">0</span></button>
+                <button type="button" data-memory-filter="preference" onclick="setMemoryFilter('preference')" style="border:none;border-radius:999px;padding:4px 10px;font-size:calc(11px * var(--font-scale));cursor:pointer;font-weight:600;background:#f2f2f2;color:#555;">偏好 <span class="mf-count">0</span></button>
+                <button type="button" data-memory-filter="promise" onclick="setMemoryFilter('promise')" style="border:none;border-radius:999px;padding:4px 10px;font-size:calc(11px * var(--font-scale));cursor:pointer;font-weight:600;background:#f2f2f2;color:#555;">约定 <span class="mf-count">0</span></button>
+                <button type="button" data-memory-filter="fact" onclick="setMemoryFilter('fact')" style="border:none;border-radius:999px;padding:4px 10px;font-size:calc(11px * var(--font-scale));cursor:pointer;font-weight:600;background:#f2f2f2;color:#555;">事实 <span class="mf-count">0</span></button>
+                <button type="button" data-memory-filter="done" onclick="setMemoryFilter('done')" style="border:none;border-radius:999px;padding:4px 10px;font-size:calc(11px * var(--font-scale));cursor:pointer;font-weight:600;background:#f2f2f2;color:#555;">已完成 <span class="mf-count">0</span></button>
+                <button type="button" onclick="mergeDuplicateMemories()" style="margin-left:auto;border:none;background:#fff7e6;color:#d46b08;border-radius:999px;padding:4px 10px;font-size:calc(11px * var(--font-scale));cursor:pointer;font-weight:600;">合并重复</button>
             </div>
             <div id="summary-list-container" class="sk-list-container">
                 <!-- JS 动态填充 -->

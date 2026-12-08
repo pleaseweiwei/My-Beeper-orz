@@ -756,6 +756,90 @@ window.toggleFontInput = function(mode) {
     setSoftDisplay(document.getElementById('group-font-custom'), mode === 'custom', 'block');
 }
 
+// === 桌面外观：日间/夜间 + 图标透明度 + 图标/名字颜色 ===
+function applyDesktopAppearance() {
+    const phone = document.querySelector('.phone');
+    if (!phone) return;
+    const theme = JSON.parse(localStorage.getItem(THEME_KEY) || '{}');
+    const d = theme.desktop || {};
+    let mode = d.mode === 'night' ? 'night' : 'day';
+    // 自动切换：按「夜间开始 / 白天开始」判断当前该用哪套（可跨零点）
+    if (d.auto) {
+        const toMin = s => { const p = String(s || '').split(':'); return (parseInt(p[0], 10) || 0) * 60 + (parseInt(p[1], 10) || 0); };
+        const now = new Date();
+        const cur = now.getHours() * 60 + now.getMinutes();
+        const n = toMin(d.nightStart || '19:00');
+        const ds = toMin(d.dayStart || '07:00');
+        let night;
+        if (n === ds) night = mode === 'night';
+        else if (n > ds) night = (cur >= n || cur < ds);
+        else night = (cur >= n && cur < ds);
+        mode = night ? 'night' : 'day';
+    }
+    phone.dataset.desktopMode = mode;
+    document.body.dataset.desktopMode = mode; // Dock 在 .phone 外，也要跟着变
+
+    // 背景：仅夜间压暗；有壁纸时壁纸照常显示
+    if (mode === 'night') phone.style.setProperty('--bg-color', '#15161b');
+    else phone.style.removeProperty('--bg-color');
+
+    // 图标底色透明度（日间默认 90%，夜间默认 55%，可自己拖）
+    const defAlpha = mode === 'night' ? 55 : 90;
+    let alpha = parseInt(d.iconAlpha, 10);
+    if (isNaN(alpha)) alpha = defAlpha;
+    alpha = Math.min(100, Math.max(10, alpha));
+    const base = mode === 'night' ? '45,47,54' : '255,255,255';
+    phone.style.setProperty('--icon-bg', `rgba(${base},${(alpha / 100).toFixed(2)})`);
+    phone.style.setProperty('--icon-border', mode === 'night' ? 'rgba(255,255,255,0.14)' : 'rgba(255,255,255,0.5)');
+
+    if (d.iconColor) {
+        phone.style.setProperty('--icon-glyph', d.iconColor);
+        phone.dataset.iconGlyph = '1';
+    } else {
+        phone.style.removeProperty('--icon-glyph');
+        delete phone.dataset.iconGlyph;
+    }
+    if (d.labelColor) phone.style.setProperty('--desktop-label', d.labelColor);
+    else phone.style.removeProperty('--desktop-label');
+
+    // 设置面板控件回显
+    const modeSel = document.getElementById('desktop-mode-select');
+    if (modeSel) modeSel.value = mode;
+    const slider = document.getElementById('icon-alpha-slider');
+    if (slider) {
+        slider.value = alpha;
+        const val = document.getElementById('icon-alpha-value');
+        if (val) val.textContent = alpha + '%';
+    }
+    const ic = document.getElementById('desktop-icon-color');
+    if (ic && d.iconColor) ic.value = d.iconColor;
+    const lc = document.getElementById('desktop-label-color');
+    if (lc && d.labelColor) lc.value = d.labelColor;
+    const autoToggle = document.getElementById('desktop-auto-toggle');
+    if (autoToggle) autoToggle.checked = !!d.auto;
+    const nsInput = document.getElementById('desktop-night-start');
+    if (nsInput) nsInput.value = d.nightStart || '19:00';
+    const dsInput = document.getElementById('desktop-day-start');
+    if (dsInput) dsInput.value = d.dayStart || '07:00';
+}
+
+function setDesktopAppearance(patch) {
+    const theme = JSON.parse(localStorage.getItem(THEME_KEY) || '{}');
+    theme.desktop = Object.assign({}, theme.desktop, patch);
+    // 手动选择日间/夜间时，关闭自动切换
+    if (patch.mode) theme.desktop.auto = false;
+    localStorage.setItem(THEME_KEY, JSON.stringify(theme));
+    applyDesktopAppearance();
+}
+
+// 自动切换开启时，每 30 秒检查一次是否到点
+setInterval(function() {
+    try {
+        const t = JSON.parse(localStorage.getItem(THEME_KEY) || '{}');
+        if (t.desktop && t.desktop.auto) applyDesktopAppearance();
+    } catch (e) { }
+}, 30000);
+
 function initThemeSettings() {
     const savedTheme = JSON.parse(localStorage.getItem(THEME_KEY) || '{}');
     const savedIcons = JSON.parse(localStorage.getItem(ICONS_KEY) || '{}');
@@ -834,6 +918,7 @@ function initThemeSettings() {
     populateAppIconSelect();
     updatePreviewBox();
     loadThemePresetsToUI(); // 刷新预设列表
+    applyDesktopAppearance(); // 桌面日间/夜间 + 图标透明度
 }
 
 function loadCustomFont(url) {
@@ -1441,7 +1526,12 @@ function normalizeImportedRegexPlacement(raw) {
     return 'ai';
 }
 
-// 内置块 id 的别名表：预设条目与 Marker 可命中同一个内置块
+// ============================================================
+// 有序块组装器：预设的 prompt_order 可以驱动块顺序，
+// output_format / critical_reminder 可被预设条目覆盖。
+// 没有 prompt_order 时回退到默认顺序（与原有硬编码行为一致）。
+// ============================================================
+// 内置块 id 的别名表：预设作者可用多种 identifier 命中同一个内置块
 const PROMPT_BLOCK_ALIASES = {
     character_core: ['character_core', 'chardescription', 'charpersonality', 'character_description', 'character_personality'],
     relation_anchor: ['relation_anchor', 'scenario', 'personadescription', 'world_info_before', 'worldinfobefore'],
@@ -1459,13 +1549,14 @@ function promptBlockIdMatches(identifier, blockId) {
     return aliases.some(a => a.toLowerCase() === id);
 }
 
+// 查预设里是否有启用条目覆盖某内置块；返回处理后的 content，没有返回 null
 function findPresetBlockOverride(preset, blockId, scripts, charName, userName) {
     if (!preset || !Array.isArray(preset.prompts)) return null;
     const hit = preset.prompts.find(p => p && !p.marker && p.enabled !== false && p.content && promptBlockIdMatches(p.identifier, blockId));
     if (!hit) return null;
     return applyPresetMacros(applyPresetRegexScripts(String(hit.content), scripts), charName, userName);
 }
-
+// 从预设提取全局 prompt_order 的 identifier 序列（仅取顺序，启用态在别处判断）
 function getPresetOrderIdentifiers(preset) {
     if (!preset || !Array.isArray(preset.prompt_order)) return null;
     const globalOrder = preset.prompt_order.find(o => o && (o.character_id === 100000 || o.character_id === 100001)) || preset.prompt_order[0];
@@ -2686,6 +2777,7 @@ async function sendMessageToAI(userMessage, options = {}) {
         chatMessages.scrollTop = chatMessages.scrollHeight;
     }
 
+    let systemPrompt = "";
     const myPromptBlocks = [];
     const addPromptBlock = (id, content) => {
         const text = String(content || '').trim();
@@ -2814,7 +2906,7 @@ if (targetChatType !== 'group') {
         if (f.mesExample) _charFieldParts.push(`- **对话示例**:\n${parseMacros(f.mesExample)}`);
         const _charCoreText = _charFieldParts.length ? _charFieldParts.join('\n') : parseMacros(f.persona || '小王');
 
-        addPromptBlock('character_core', `
+          addPromptBlock('character_core', `
 ### **【第一部分：角色核心设定】**
 你现在将扮演一个名为“**${charName}**”的角色。
 - **核心人设**:
@@ -2860,53 +2952,51 @@ ${envContext}
         }
 
           // 【关键】：把格式约束剥离出来，存入临时变量，稍后放在聊天记录的最后面
-                 window._tempFormatPrompt = `
-### **【第三部分：核心对话与输出格式铁律】**
-为了保持你最自然、最拟真的人设和口语化表达，你的回复必须是纯文本结构，绝不允许使用 JSON！
-${chatSettings.targetOutputLang ? `- **语言覆盖**: 你【必须】使用 ${chatSettings.targetOutputLang} 进行所有对话回复。\n` : ''}
+          let _fmtLanguageRule = '';
+          if (chatSettings.targetOutputLang) _fmtLanguageRule = `Reply in ${chatSettings.targetOutputLang} for every message.`;
+          let _fmtTranslationRule = '';
+          if (isTranslationEnabled === true) {
+              _fmtTranslationRule = `Every message body must include a Chinese translation: write the source language first, then \`${TRANS_SEPARATOR}\`, then the Chinese translation. Format: [原语言]${TRANS_SEPARATOR}[中文翻译]`;
+          } else if (isTranslationEnabled === 'en') {
+              _fmtTranslationRule = `Every message body must include an English translation: write the source language first, then \`${TRANS_SEPARATOR}\`, then the English translation. Format: [原语言]${TRANS_SEPARATOR}[English Translation]`;
+          } else if (isTranslationEnabled === 'auto') {
+              _fmtTranslationRule = `Only translate when you use a foreign language or a non-standard Mandarin dialect (e.g. Cantonese, Classical Chinese): [外语/方言原句]${TRANS_SEPARATOR}[标准普通话翻译]. If a message is entirely standard Mandarin, never attach a translation and never output \`${TRANS_SEPARATOR}\`.`;
+          }
+          const _fmtChangeAvatar = f.lastSharedImage ? ' · [CHANGE_AVATAR] (use when you want to set the image I just sent as your avatar)' : '';
+          window._tempFormatPrompt = `You are roleplaying as ${charName}, chatting with ${myName} in real time on a mobile messaging app. Current time: ${_timeStr}.
 
-**你的回复必须严格按照以下两部分组成：**
-
+—— STATUS BLOCK (always include this at the top of every reply) ——
 [STATUS_START]
-Action: 描述你当前符合聊天情景的动作或表情
-Location: 当前所在具体地点
+Action: 此刻符合情境的动作或表情
+Location: 你所在的具体地点
 Weather: 当前天气
-BGM: 符合你当前心情的歌名 - 歌手
-Murmur: 看到对方消息时的真实内心独白（50字左右）
-Kaomoji: 符合当前心情的颜文字
+BGM: 符合心情的歌名 - 歌手
+Murmur: 看到消息时的真实内心独白，50字左右
+Kaomoji: 符合心情的颜文字
 [STATUS_END]
 
-(这里空一行，然后开始写发给我的微信消息)
+(leave one blank line, then write the WeChat messages to ${myName})
 
-- **【对话节奏铁律 (至关重要！)】**: 你的回复【必须】模拟真人的打字和思考习惯。不要一次性发送一大段文字，你应该将你想说的话，拆分成 ${_promptReplyMin}~${_promptReplyMax} 条消息气泡来发送，**每条消息最好不要超过 20 到 30 个字**。这会让对话看起来更自然、更真实。碎片化、口语化，严禁长篇大论！
-- **消息分隔符**: 每条单独的微信消息之间，必须用 \`---MSG_SEP---\` 隔开。
-- **特殊功能标签**（如果你想触发以下特定功能，直接将标签写在某条消息的文本中即可）：
-  - 发送语音: \`[VOICE]对应的文字\`
-  - 发表情包: \`[表情:从可用列表中选一个名字]\`
-  - 拍一拍对方: \`[PAT]\`
-  - 微信转账: \`[WC_TRANSFER:金额:备注:货币]\` (货币可填 CNY 或 USD 等)
-  - 赠予亲密付: \`[INTIMATE:额度]\`
-  - 回应亲密付: 直接回复 \`[ACCEPT_INTIMATE]\` (收下) 或 \`[REJECT_INTIMATE]\` (婉拒)
-  - 点外卖: \`[TAKEOUT:店名:金额]\`
-  - 发送双人定位: \`[MAP:我的位置|你的位置|距离]\`
-  - 切歌/点歌: \`[MUSIC:歌名:歌手]\`
-${f.lastSharedImage ? '  - 换头像: 如果你想把我刚刚发的图设为头像，在回复里带上 `[CHANGE_AVATAR]`\n' : ''}
+—— HOW TO SEND MESSAGES ——
+Type like a real person: split what you want to say into ${_promptReplyMin}–${_promptReplyMax} messages, separated by ---MSG_SEP---.
+Keep each message under 20–30 Chinese characters. Conversational, fragmented, never long monologues.
+Each message is pure chat text only. All actions, expressions, and inner thoughts go in the STATUS block above — never write *动作* or *轻笑* inside a message.
+Decide how many messages and what tone to use based on ${charName}'s personality and the current situation. Do not repeat the same sentence pattern or tone particle for several turns in a row. When the context shifts, your tone and emotion shift with it.
+Do not output timestamps — the system adds them automatically. Match the daily rhythm of the current time (don't ask "have you eaten lunch?" late at night).
 
-### **【第四部分：特定场景互动铁律】**
-- **财务互动规则**: 当我发来转账、亲密付等财务请求时，你【必须】根据人设和情景决定接受或拒绝，并在回复消息中自然地给出解释。
-- **禁忌事项**: 绝对不要在给我的文字消息里描写你的动作（例如不要出现 *走近*、*轻笑* 等），所有的动作和心理活动必须全部放在 \`[STATUS_START]\` 的 Action 字段里！只输出你要说的纯口语文字！
+【LANGUAGE】${_fmtLanguageRule || 'Reply in the same language as the chat context.'}
+
+—— RICH MEDIA (optional; put one tag in its own message; do not invent new tags) ——
+[VOICE]文字 · [表情:名字] · [PAT] · [WC_TRANSFER:金额:备注:货币] · [INTIMATE:额度] · [ACCEPT_INTIMATE] / [REJECT_INTIMATE] · [TAKEOUT:店名:金额] · [MAP:我的位置|你的位置|距离] · [MUSIC:歌名:歌手]${_fmtChangeAvatar}
+
+When ${myName} sends a transfer or intimate-pay request, accept or reject based on ${charName}'s personality and the situation, and explain naturally in the message.
+
+【TRANSLATION】${_fmtTranslationRule || 'No translation required unless the context asks for it.'}
+
+Do not output JSON. Do not invent bracket tags. Do not prefix with explanations like "以下是我的回复".
+
+Format matters, but staying in character as ${charName} is the absolute priority — never drop ${charName}'s personality, tone, or worldview just to satisfy the format.
 `;
-if (isTranslationEnabled === true) {
-    window._tempFormatPrompt += `\n- **强制翻译要求**: 你发给我的【每一条消息正文】都必须强制包含翻译！先输出原语言，然后使用 \`${TRANS_SEPARATOR}\` 作为分隔符，紧跟对应的中文翻译。哪怕本来就是中文也要照做。格式：[原语言]${TRANS_SEPARATOR}[中文翻译]`;
-} else if (isTranslationEnabled === 'en') {
-    window._tempFormatPrompt += `\n- **强制翻译要求**: 你发给我的【每一条消息正文】都必须强制包含翻译！先输出原语言，然后使用 \`${TRANS_SEPARATOR}\` 作为分隔符，紧跟对应的英文翻译。格式：[原语言]${TRANS_SEPARATOR}[English Translation]`;
-} else if (isTranslationEnabled === 'auto') {
-    window._tempFormatPrompt += `\n- **智能同传要求**: 仅当你在回复中使用了【外语】或【非标准普通话的方言（如粤语、文言文等）】时，才进行翻译！
-1. 格式要求：[外语/方言原句]${TRANS_SEPARATOR}[标准普通话翻译]。
-示例1：食咗饭未啊？${TRANS_SEPARATOR}吃饭了吗？
-示例2：Wait a minute!${TRANS_SEPARATOR}等一下！
-2. ⚠️【绝对红线】：如果你的某条消息完全是【标准普通话】，【绝对禁止】附带翻译，也【绝对禁止】出现 \`${TRANS_SEPARATOR}\` 分隔符！`;
-}
 
 
     }
@@ -3011,10 +3101,17 @@ if (isTranslationEnabled === true) {
         : 'User';
     const makeSysMsg = content => ({ role: 'system', content: applyPresetMacros(content, charName, activePresetUserName) });
 
-    // 有序块组装器：预设 prompt_order 驱动顺序，未列出的内置块按默认顺序保留
-    const blockMap = new Map();
-    const defaultOrder = [];
-    const blockSlot = new Map();
+    // ============================================================
+    // 有序块组装器
+    // 每个内容块都有 id，按"有效顺序表"输出：
+    //   - 默认顺序 = 原有硬编码顺序（无预设 / 预设不带 prompt_order 时零回归）
+    //   - 预设带 prompt_order 时按它列的 id 排序；未列出的块按默认顺序补到后面，绝不丢内容
+    //   - output_format / critical_reminder 可被预设同 identifier 的启用条目覆盖
+    //   - user 消息 / 深度插入 / jailbreak 固定在尾部（user → depth → jailbreak），不破坏深度语义
+    // ============================================================
+    const blockMap = new Map();        // id -> messages[]
+    const defaultOrder = [];           // 注册顺序（id 列表）
+    const blockSlot = new Map();       // id -> slot 归类（用于默认顺序分组）
     const registerBlock = (id, messages, slot) => {
         const msgs = (Array.isArray(messages) ? messages : [messages]).filter(m => {
             if (!m) return false;
@@ -3027,8 +3124,8 @@ if (isTranslationEnabled === true) {
         return true;
     };
 
-    // 预设条目保留 role；Marker 只占位，不发送其内容
-    const presetEntryById = new Map();
+    // 1) 预设条目：保留条目角色，并区分列表位置与聊天深度
+    const presetEntryById = new Map(); // identifier(lowercase) -> blockId
     const presetDepthItems = [];
     if (activePreset && Array.isArray(activePreset.prompts)) {
         const enabled = getOrderedPresetPrompts(activePreset)
@@ -3038,7 +3135,7 @@ if (isTranslationEnabled === true) {
             if (slot === 'skip' || p.marker === true) continue;
             const ident = String(p.identifier || '').toLowerCase();
             if (targetChatType === 'single' && (promptBlockIdMatches(ident, 'output_format') || promptBlockIdMatches(ident, 'critical_reminder'))) {
-                continue;
+                continue; // 覆盖由对应内置块统一注册，避免重复发送
             }
             const content = applyPresetMacros(applyPresetRegexScripts(String(p.content || ''), activePresetScripts), charName, activePresetUserName);
             if (!content.trim()) continue;
@@ -3054,29 +3151,34 @@ if (isTranslationEnabled === true) {
             }
         }
     }
+    // 预设顶层 jailbreak 字段
     if (activePreset && activePreset.jailbreak) {
         registerBlock('preset:jailbreak_field', makeSysMsg(applyPresetRegexScripts(activePreset.jailbreak, activePresetScripts)), 'jailbreak');
     }
 
+    // 2) 内置运行时块（character_core / relation_anchor / ... ）保持原注册顺序
     for (const b of myPromptBlocks) registerBlock(b.id, { role: 'system', content: b.content }, 'builtin');
 
+    // 3) output_format / critical_reminder（仅单聊）—— 预设可覆盖
     if (targetChatType === 'single') {
         const charNameFallback = f.realName || '助手';
-        const defaultCritical = `[CRITICAL REMINDER] Format is important, but YOUR PERSONA IS THE ABSOLUTE PRIORITY. You MUST STRICTLY stay in character as ${charNameFallback}. Maintain your exact personality, tone, vocabulary, and worldview in the "chatResponse" array. Do NOT break character just to sound like a normal modern chatter.`;
+        const defaultCritical = `[CRITICAL REMINDER] Stay in character as ${charNameFallback}. Follow the format rules, but never let them override ${charNameFallback}'s personality, tone, vocabulary, or worldview. Do not break character just to sound like a generic chatter.`;
         const fmtOverride = findPresetBlockOverride(activePreset, 'output_format', activePresetScripts, charName, activePresetUserName);
         const critOverride = findPresetBlockOverride(activePreset, 'critical_reminder', activePresetScripts, charName, activePresetUserName);
         if (window._tempFormatPrompt) registerBlock('output_format', { role: 'system', content: fmtOverride || window._tempFormatPrompt }, 'afterHistory');
         registerBlock('critical_reminder', { role: 'system', content: critOverride || defaultCritical }, 'afterHistory');
     }
 
+    // 4) 特殊锚点：历史 / 世界书 after_char / 用户当前输入
     if (contextMessages.length) registerBlock('history', contextMessages, 'anchor');
     if (targetChatType === 'single' && typeof wbData !== 'undefined' && wbData.after_char) {
-        registerBlock('worldbook_after_char', { role: 'system', content: applyPresetMacros(wbData.after_char, charName, activePresetUserName) }, 'anchor');
+        registerBlock('worldbook_after_char', { role: 'system', content: parseMacros(wbData.after_char) }, 'anchor');
     }
     if (userMessage && userMessage.trim() !== '') {
         registerBlock('__user__', { role: 'user', content: userMessage }, 'user');
     }
 
+    // ---- 默认顺序：复现原有硬编码顺序（top → builtins → afterChar → history → wbAfter → afterHistory → output_format → critical_reminder → jailbreak）----
     const isJailbreakId = id => blockSlot.get(id) === 'jailbreak';
     const defaultSequence = [];
     defaultSequence.push(...defaultOrder.filter(id => blockSlot.get(id) === 'top'));
@@ -3087,6 +3189,7 @@ if (isTranslationEnabled === true) {
     defaultSequence.push(...defaultOrder.filter(id => blockSlot.get(id) === 'afterHistory'));
     defaultSequence.push(...defaultOrder.filter(isJailbreakId));
 
+    // ---- 计算有效顺序 ----
     const presetOrderIds = getPresetOrderIdentifiers(activePreset);
     const resolveBlockId = ident => {
         const low = String(ident || '').toLowerCase();
@@ -3096,7 +3199,7 @@ if (isTranslationEnabled === true) {
         for (const anchor of ['character_core', 'relation_anchor', 'history', 'worldbook_after_char', 'output_format', 'critical_reminder', 'jailbreak']) {
             if (promptBlockIdMatches(low, anchor)) return anchor === 'jailbreak' ? 'preset:jailbreak_field' : anchor;
         }
-        if (blockMap.has(low)) return low;
+        if (blockMap.has(low)) return low; // 内置块同名（character_core 等）
         return null;
     };
     let orderedIds = [];
@@ -3112,6 +3215,7 @@ if (isTranslationEnabled === true) {
     } else {
         orderedIds = defaultSequence.filter(id => blockMap.has(id));
     }
+    // user / jailbreak 从主序列摘出，固定放尾部（保持原有 user → depth → jailbreak）
     const preUserOrder = orderedIds.filter(id => id !== '__user__' && !isJailbreakId(id));
     const jailbreakOrder = orderedIds.filter(isJailbreakId);
 
@@ -3119,10 +3223,11 @@ if (isTranslationEnabled === true) {
     for (const id of preUserOrder) finalMessages.push(...(blockMap.get(id) || []));
     if (blockMap.has('__user__')) finalMessages.push(...blockMap.get('__user__'));
 
+    // 深度插入：0 表示最靠近当前输入；预设条目保留各自 role
     const depthItems = presetDepthItems.slice();
     if (targetChatType === 'single' && typeof wbData !== 'undefined' && Array.isArray(wbData.depth_items)) {
         wbData.depth_items.forEach(item => {
-            depthItems.push({ depth: Math.max(0, parseInt(item.depth) || 0), role: 'system', content: applyPresetMacros(item.content, charName, activePresetUserName) });
+            depthItems.push({ depth: Math.max(0, parseInt(item.depth) || 0), role: 'system', content: parseMacros(item.content) });
         });
     }
     if (targetChatType === 'single' && f.authorNote) {
@@ -3143,6 +3248,7 @@ if (isTranslationEnabled === true) {
 
     for (const id of jailbreakOrder) finalMessages.push(...(blockMap.get(id) || []));
 
+    // 调试用：记录最终块顺序（全项目无其他读取方）
     window._lastPromptBlocks = [
         ...preUserOrder.map(id => ({ id, slot: blockSlot.get(id) || 'builtin' })),
         ...(blockMap.has('__user__') ? [{ id: '__user__', slot: 'user' }] : []),
@@ -5035,6 +5141,18 @@ const ONLINE_VOICE_KEY = 'myCoolPhone_onlineVoiceConfig';
 let chatHistoryCache = {};
 let chatHistorySaveTimers = {};
 
+window.getRecentWorldBookContext = function(chatId) {
+    try {
+        const history = (chatId && chatHistoryCache[chatId]) || [];
+        return history.slice(-12)
+            .map(msg => String(msg.content || msg.text || ''))
+            .filter(Boolean)
+            .join('\n');
+    } catch (_) {
+        return '';
+    }
+};
+
 // 1. 保存单条消息到 IndexedDB (已集成自动总结与动态未读触发器)
 async function saveMessageToHistory(chatId, msgData) {
     if (!chatId) return;
@@ -6741,12 +6859,62 @@ window.openChatSettingsFromProfile = function() {
 
 
 
+// 找出只绑定当前角色、且未全局启用的世界书
+function getFriendWorldBookIds(friend) {
+    const value = friend?.worldbook;
+    return Array.isArray(value) ? value : (value ? [value] : []);
+}
+
+function getExclusiveWorldBooksForFriend(id) {
+    if (!friendsData[id] || typeof worldBooks === 'undefined' || !Array.isArray(worldBooks)) return [];
+    return worldBooks.filter(book => {
+        if (!book || book.global) return false;
+        const boundFriendIds = Object.keys(friendsData).filter(friendId =>
+            getFriendWorldBookIds(friendsData[friendId]).includes(book.id)
+        );
+        return boundFriendIds.length === 1 && boundFriendIds[0] === id;
+    });
+}
+
+function chooseWorldBooksForFriendDeletion(id) {
+    const books = getExclusiveWorldBooksForFriend(id);
+    if (!books.length) return [];
+    const friendName = friendsData[id].remark || friendsData[id].realName || id;
+    const bookNames = books.map(book => `《${book.title || book.id}》`).join('、');
+    const shouldDelete = confirm(
+        `"${friendName}" 绑定了以下仅属于 TA 的世界书：\n${bookNames}\n\n` +
+        `点击“确定”：删除角色，并同时删除这些世界书。\n` +
+        `点击“取消”：仍删除角色，但保留这些世界书。\n\n` +
+        `全局启用或与其他角色共用的世界书不会受影响。`
+    );
+    return shouldDelete ? books.map(book => book.id) : [];
+}
+
+async function deleteSelectedExclusiveWorldBooks(id, selectedIds) {
+    if (!Array.isArray(selectedIds) || !selectedIds.length || typeof worldBooks === 'undefined') return;
+    const validIds = new Set(getExclusiveWorldBooksForFriend(id).map(book => book.id));
+    const idsToDelete = new Set(selectedIds.filter(bookId => validIds.has(bookId)));
+    if (!idsToDelete.size) return;
+
+    worldBooks = worldBooks.filter(book => !idsToDelete.has(book.id));
+    await saveWorldBooksData();
+
+    if (typeof currentBookId !== 'undefined' && idsToDelete.has(currentBookId) && typeof backToShelf === 'function') {
+        backToShelf();
+    }
+    const app = document.getElementById('worldBookApp');
+    if (app?.classList.contains('open') && typeof renderShelf === 'function') renderShelf();
+}
+
 // 删除好友的通用函数
 async function deleteFriendInternal(id) {
     if (!friendsData[id]) return;
     
     const friendName = friendsData[id].remark || friendsData[id].realName || id;
     if (!confirm(`确定要删除 "${friendName}" 这个好友吗？此操作不可恢复，但该同名的新角色不会受到影响。`)) return;
+
+    const worldBookIdsToDelete = chooseWorldBooksForFriendDeletion(id);
+    await deleteSelectedExclusiveWorldBooks(id, worldBookIdsToDelete);
 
     // 不删除整个角色数据，而是给原数据打上特殊标记使其不再显示在通讯录和聊天列表中。
     // 但是考虑到可能需要真的删除释放空间，或者如果仅仅是改个 id 可以规避同名问题。
@@ -6798,9 +6966,10 @@ async function deleteFriendInternal(id) {
 let metaDeleteState = {
     targetId: null,
     count: 0,
-    maxCount: 3, 
+    maxCount: 3,
     isProcessing: false,
-    activePopups: []
+    activePopups: [],
+    worldBookIds: []
 };
 
 // 2. 本地故障词库 (作为AI失败时的兜底)
@@ -6876,7 +7045,7 @@ window.preloadMetaDeleteData = async function() {
 }
 
 // 4. 删除序列启动函数
-window.startMetaDeleteSequence = function(id) {
+window.startMetaDeleteSequence = function(id, worldBookIds = []) {
     if (!friendsData[id]) return;
     if (metaDeleteState.isProcessing) return;
 
@@ -6885,7 +7054,8 @@ window.startMetaDeleteSequence = function(id) {
         count: 0,
         maxCount: 3,
         isProcessing: false,
-        activePopups: []
+        activePopups: [],
+        worldBookIds
     };
 
     const container = document.getElementById('meta-overlay-container');
@@ -7046,6 +7216,7 @@ async function finalizeDelete() {
     container.appendChild(finalDiv);
 
     if (friend) {
+        await deleteSelectedExclusiveWorldBooks(id, metaDeleteState.worldBookIds || []);
         delete friendsData[id];
         await saveFriendsData();
         await IDB.delete(scopedChatKey(id));
@@ -7099,8 +7270,9 @@ window.deleteFriendFromProfile = function() {
         }
     }
     
+    const worldBookIdsToDelete = chooseWorldBooksForFriendDeletion(id);
     closeContactProfile();
-    startMetaDeleteSequence(id);
+    startMetaDeleteSequence(id, worldBookIdsToDelete);
 };
 // 拉黑：标记 blocked = true，并让 TA 以“好友申请”的方式出现
 window.blockFriendFromProfile = function() {
@@ -8376,47 +8548,84 @@ window.handleMenuAction = function(action) {
     if (menuEl) menuEl.classList.remove('show');
 }
 
-let memoryReviewRunning = false;
-function scheduleAutoMemoryReview(chatId, userMessage, aiReply, names = {}) {
-    const friend = friendsData[chatId];
-    if (!friend || currentChatType !== 'single') return;
-    const settings = friend.chatSettings || {};
-    if (settings.autoMemoryManager === false) return;
-    const totalTurns = friend.totalTurns || 0;
-    const lastReview = friend.lastMemoryReviewTurn || 0;
-    const interval = Math.max(1, Math.min(20, parseInt(settings.autoMemoryReviewInterval, 10) || 10));
-    if (totalTurns - lastReview < interval || memoryReviewRunning) return;
-    setTimeout(() => runAutoMemoryReview(chatId, userMessage, aiReply, names), 1000);
+function ensureGroupSummaryFields(group) {
+    if (!group) return;
+    if (!Array.isArray(group.summaries)) group.summaries = [];
+    if (!group.settings) group.settings = {};
 }
 
-async function runAutoMemoryReview(chatId, userMessage, aiReply, names = {}) {
+/* 统一单聊(friendsData)与群聊(groupsData)的记忆容器，后续操作只面向 ms.store / ms.save */
+function getMemoryContainer(chatId, chatType) {
+    const type = chatType || (typeof currentChatType !== 'undefined' ? currentChatType : 'single');
+    if (type === 'group' && typeof groupsData !== 'undefined' && groupsData[chatId]) {
+        const group = groupsData[chatId];
+        ensureGroupSummaryFields(group);
+        return {
+            kind: 'group',
+            store: group,
+            settings: group.settings || {},
+            save: () => (typeof saveGroupsData === 'function' ? saveGroupsData() : Promise.resolve()),
+            names: { user: group.myNickname || '我', character: '群友' }
+        };
+    }
+    const friend = friendsData[chatId];
+    if (!friend) return null;
+    ensureFriendSummaryFields(friend);
+    return {
+        kind: 'single',
+        store: friend,
+        settings: friend.chatSettings || {},
+        save: () => saveFriendsData(),
+        names: null
+    };
+}
+
+function currentMemoryStore() {
+    return getMemoryContainer(currentChatId, currentChatType);
+}
+
+let memoryReviewRunning = false;
+function scheduleAutoMemoryReview(chatId, userMessage, aiReply, names, chatType) {
+    const ms = getMemoryContainer(chatId, chatType);
+    if (!ms || ms.settings.autoMemoryManager === false || memoryReviewRunning) return;
+    setTimeout(() => runAutoMemoryReview(chatId, userMessage, aiReply, names, chatType), 1000);
+}
+
+async function runAutoMemoryReview(chatId, userMessage, aiReply, names, chatType) {
     if (memoryReviewRunning) return;
+    const ms = getMemoryContainer(chatId, chatType);
+    if (!ms || typeof buildMemoryReviewPrompt !== 'function' || typeof parseMemoryReviewResponse !== 'function') return;
+    let totalTurns = 0;
+    let recent = [];
+    try {
+        const history = await loadChatHistory(chatId);
+        totalTurns = (history || []).length;
+        if (ms.kind === 'single' && ms.store.totalTurns) totalTurns = ms.store.totalTurns;
+        const interval = Math.max(1, Math.min(20, parseInt(ms.settings.autoMemoryReviewInterval, 10) || 10));
+        if (totalTurns - (ms.store.lastMemoryReviewTurn || 0) < interval) return;
+        recent = (history || []).slice(-14).map(message => {
+            if (ms.kind === 'group') {
+                return { role: message.type === 'sent' ? 'user' : 'ai', text: `${message.senderName || '群友'}：${message.text}` };
+            }
+            return { role: message.type === 'sent' ? 'user' : 'ai', text: message.text };
+        });
+    } catch (_) { return; }
     memoryReviewRunning = true;
     try {
-        const friend = friendsData[chatId];
-        if (!friend || typeof buildMemoryReviewPrompt !== 'function' || typeof parseMemoryReviewResponse !== 'function') return;
-        ensureFriendSummaryFields(friend);
-        let recent = [];
-        try {
-            const history = await loadChatHistory(chatId);
-            recent = (history || []).slice(-14).map(message => ({
-                role: message.type === 'sent' ? 'user' : 'ai',
-                text: message.text
-            }));
-        } catch (_) {}
-        const memoryList = friend.summaries.map((item, index) => ({
+        const store = ms.store;
+        const memoryList = (store.summaries || []).map((item, index) => ({
             index, id: item.id, kind: item.kind, status: item.status, text: item.text
         }));
-        const totalTurns = friend.totalTurns || 0;
-        friend.lastMemoryReviewTurn = totalTurns;
-        const response = await callAiForSpecialTask(buildMemoryReviewPrompt(memoryList, recent, names));
+        store.lastMemoryReviewTurn = totalTurns;
+        const reviewNames = names && names.user ? names : ms.names;
+        const response = await callAiForSpecialTask(buildMemoryReviewPrompt(memoryList, recent, reviewNames));
         const operations = parseMemoryReviewResponse(response);
-        if (!operations.length) { await saveFriendsData(); return; }
-        const snapshot = JSON.parse(JSON.stringify(friend.summaries));
-        const changes = applyMemoryOperations(friend, operations);
-        await saveFriendsData();
+        if (!operations.length) { await ms.save(); return; }
+        const snapshot = JSON.parse(JSON.stringify(store.summaries || []));
+        const changes = applyMemoryOperations(store, operations);
+        await ms.save();
         if (changes.length) {
-            if (currentChatId === chatId && typeof showMemoryReviewToast === 'function') showMemoryReviewToast(changes, snapshot, chatId);
+            if (currentChatId === chatId && typeof showMemoryReviewToast === 'function') showMemoryReviewToast(changes, snapshot, chatId, chatType);
             if (document.getElementById('summaryApp') && document.getElementById('summaryApp').style.display === 'flex') renderSummaryUI();
         }
     } catch (error) {
@@ -8426,7 +8635,7 @@ async function runAutoMemoryReview(chatId, userMessage, aiReply, names = {}) {
     }
 }
 
-window.showMemoryReviewToast = function(changes, snapshot, chatId) {
+window.showMemoryReviewToast = function(changes, snapshot, chatId, chatType) {
     const old = document.getElementById('memory-review-toast');
     if (old) old.remove();
     const toast = document.createElement('div');
@@ -8442,10 +8651,10 @@ window.showMemoryReviewToast = function(changes, snapshot, chatId) {
     button.textContent = '撤销';
     button.style.cssText = 'margin-top:8px;border:none;background:rgba(255,255,255,.15);color:#fff;border-radius:999px;padding:6px 12px;cursor:pointer;font-size:12px;';
     button.addEventListener('click', () => {
-        const friend = friendsData[chatId];
-        if (friend) {
-            friend.summaries = JSON.parse(JSON.stringify(snapshot));
-            saveFriendsData().then(() => {
+        const ms = getMemoryContainer(chatId, chatType);
+        if (ms) {
+            ms.store.summaries = JSON.parse(JSON.stringify(snapshot));
+            ms.save().then(() => {
                 if (document.getElementById('summaryApp') && document.getElementById('summaryApp').style.display === 'flex') renderSummaryUI();
             });
         }
@@ -8460,17 +8669,17 @@ window.showMemoryReviewToast = function(changes, snapshot, chatId) {
 
 window.rememberCurrentMessage = async function() {
     const target = currentMenuTarget;
-    if (!target || !currentChatId || currentChatType !== 'single') return;
-    const friend = friendsData[currentChatId];
-    if (!friend) return;
+    if (!target || !currentChatId) return;
+    const ms = currentMemoryStore();
+    if (!ms) return;
     const text = prompt('要让 TA 记住什么？可以直接纠正原话：', String(target.text || '').slice(0, 500));
     if (text === null || !text.trim()) return;
-    ensureFriendSummaryFields(friend);
-    friend.summaries.push(createMemoryCard(text.trim(), {
+    if (ms.kind === 'single') ensureFriendSummaryFields(ms.store); else ensureGroupSummaryFields(ms.store);
+    ms.store.summaries.push(createMemoryCard(text.trim(), {
         kind: 'manual', pinned: true, status: 'active',
         startTurn: 0, endTurn: 0, sourceMessageId: target.id
     }));
-    await saveFriendsData();
+    await ms.save();
     alert('已加入重要记忆，之后每次聊天都会优先带上。');
 };
 
@@ -11448,11 +11657,27 @@ window.closeSummaryPage = function() {
 }
 
 // 2. 渲染UI (支持异步获取历史记录轮数)
+let currentMemoryFilter = 'all';
+
+function updateMemoryFilterButtons(active, items) {
+    const list = Array.isArray(items) ? items : [];
+    document.querySelectorAll('[data-memory-filter]').forEach(btn => {
+        const f = btn.getAttribute('data-memory-filter');
+        const isActive = f === active;
+        btn.style.background = isActive ? '#4a90e2' : '#f2f2f2';
+        btn.style.color = isActive ? '#fff' : '#555';
+        const count = f === 'all' ? list.length : list.filter(i => memoryMatchesFilter(i, f)).length;
+        const countEl = btn.querySelector('.mf-count');
+        if (countEl) countEl.textContent = count;
+    });
+}
+
 async function renderSummaryUI() {
-    const friend = friendsData[currentChatId];
-    if (!friend) return;
-ensureFriendSummaryFields(friend);
-    // --- A. 渲染设置数据 ---
+    const ms = currentMemoryStore();
+    if (!ms) return;
+    const friend = ms.store;
+    if (ms.kind === 'single') ensureFriendSummaryFields(friend); else ensureGroupSummaryFields(friend);
+    // --- A. 渲染设置数据（单聊总结配置；群聊仅展示不生效） ---
     const config = friend.summaryConfig || { turnCount: 20, wordCount: 200, prompt: '' };
     document.getElementById('summary-turn-count').value = config.turnCount;
     document.getElementById('summary-word-count').value = config.wordCount;
@@ -11460,44 +11685,41 @@ ensureFriendSummaryFields(friend);
 
     // --- B. 计算当前轮数进度 ---
     const history = await loadChatHistory(currentChatId);
-    const totalTurns = history.length;
+    const totalTurns = (history || []).length;
     document.getElementById('current-total-turns').innerText = totalTurns;
 
-    // 遍历已有总结，找出总结到了第几轮
     let lastTurn = 0;
     if (friend.summaries && friend.summaries.length > 0) {
-        // 获取所有总结中记录的最大 endTurn
         const endTurns = friend.summaries.map(s => parseInt(s.endTurn) || 0);
         lastTurn = Math.max(...endTurns);
     }
     document.getElementById('last-summarized-turn').innerText = lastTurn;
 
-    // 智能预填手动提取的输入框
     const startInput = document.getElementById('manual-sum-start');
     const endInput = document.getElementById('manual-sum-end');
-    // 默认从上次总结的下一轮开始，到当前最新轮结束
     startInput.value = (lastTurn < totalTurns) ? lastTurn + 1 : totalTurns;
     endInput.value = totalTurns;
 
-    // --- C. 渲染总结列表 ---
+    // --- C. 渲染总结列表（支持类型筛选） ---
     const summaryContainer = document.getElementById('summary-list-container');
     summaryContainer.innerHTML = '';
-    if (friend.summaries && friend.summaries.length > 0) {
-        // 倒序渲染，最新的总结在最上面
-        [...friend.summaries].reverse().forEach((summary) => {
-            // 找出它在原数组中的真实索引，以便保存和删除时不出错
-            const realIndex = friend.summaries.indexOf(summary);
+    const allSummaries = friend.summaries || [];
+    if (typeof updateMemoryFilterButtons === 'function') updateMemoryFilterButtons(currentMemoryFilter, allSummaries);
+    const filtered = allSummaries.filter(item => memoryMatchesFilter(item, currentMemoryFilter));
+    if (filtered.length > 0) {
+        [...filtered].reverse().forEach((summary) => {
+            const realIndex = allSummaries.indexOf(summary);
             const item = createEditableItem(realIndex, summary.text, 'summary', summary.startTurn, summary.endTurn, summary);
             summaryContainer.appendChild(item);
         });
     } else {
-        summaryContainer.innerHTML = '<div class="summary-empty-state">大脑空空，暂无记忆</div>';
+        summaryContainer.innerHTML = '<div class="summary-empty-state">该分类下暂无记忆</div>';
     }
 
-    // --- D. 渲染关系进度 ---
+    // --- D. 渲染关系进度（仅单聊） ---
     const relContainer = document.getElementById('relationship-log-container');
     relContainer.innerHTML = '';
-    if (friend.relationshipLog && friend.relationshipLog.length > 0) {
+    if (ms.kind === 'single' && friend.relationshipLog && friend.relationshipLog.length > 0) {
         [...friend.relationshipLog].reverse().forEach((log) => {
             const realIndex = friend.relationshipLog.indexOf(log);
             const item = createEditableItem(realIndex, log.text, 'relationship');
@@ -11518,6 +11740,7 @@ function createEditableItem(index, text, type, startTurn = null, endTurn = null,
     } else if (type === 'relationship') {
         badges.push('重大事件');
     }
+    if (type === 'summary' && memory && memory.kind && memory.kind !== 'event') badges.push(getMemoryKindLabel(memory.kind));
     if (memory && memory.pinned) badges.push('重要');
     if (memory && memory.status === 'pending') badges.push('未完成');
     if (memory && memory.status === 'done') badges.push('已完成');
@@ -11542,19 +11765,21 @@ function createEditableItem(index, text, type, startTurn = null, endTurn = null,
 }
 
 window.toggleMemoryPinned = async function(index) {
-    const memory = friendsData[currentChatId] && friendsData[currentChatId].summaries[index];
+    const ms = currentMemoryStore();
+    const memory = ms && ms.store.summaries && ms.store.summaries[index];
     if (!memory) return;
     memory.pinned = memory.pinned !== true;
-    await saveFriendsData();
+    await ms.save();
     renderSummaryUI();
 };
 
 window.toggleMemoryStatus = async function(index) {
-    const memory = friendsData[currentChatId] && friendsData[currentChatId].summaries[index];
+    const ms = currentMemoryStore();
+    const memory = ms && ms.store.summaries && ms.store.summaries[index];
     if (!memory) return;
     memory.status = memory.status === 'pending' ? 'done' : 'pending';
     if (memory.status === 'pending') memory.kind = 'pending';
-    await saveFriendsData();
+    await ms.save();
     renderSummaryUI();
 };
 
@@ -11572,17 +11797,19 @@ ensureFriendSummaryFields(friendsData[currentChatId]);
 }
 
 window.saveItem = function(index, type, buttonEl) {
-    const friend = friendsData[currentChatId];
+    const ms = currentMemoryStore();
+    if (!ms) return;
+    const friend = ms.store;
     // 这里因为 HTML 类名变了，所以匹配的类名也要改成新的
     const itemEl = buttonEl.closest('.sk-memory-item');
     const newText = itemEl.querySelector('.sk-memory-textarea').value;
 
-    if (type === 'summary' && friend.summaries[index]) {
+    if (type === 'summary' && friend.summaries && friend.summaries[index]) {
         friend.summaries[index].text = newText;
-    } else if (type === 'relationship' && friend.relationshipLog[index]) {
+    } else if (type === 'relationship' && friend.relationshipLog && friend.relationshipLog[index]) {
         friend.relationshipLog[index].text = newText;
     }
-    saveFriendsData();
+    ms.save();
     
     // 给个绿色的视觉反馈
     buttonEl.style.color = '#07c160';
@@ -11591,7 +11818,9 @@ window.saveItem = function(index, type, buttonEl) {
 
 window.deleteItem = async function(index, type, buttonEl) {
     if (!confirm('确定彻底抹除这段记忆吗？不可恢复。')) return;
-    const friend = friendsData[currentChatId];
+    const ms = currentMemoryStore();
+    if (!ms) return;
+    const friend = ms.store;
     
     if (type === 'summary' && friend.summaries) {
         friend.summaries.splice(index, 1);
@@ -11599,18 +11828,20 @@ window.deleteItem = async function(index, type, buttonEl) {
         friend.relationshipLog.splice(index, 1);
     }
     
-    await saveFriendsData();
+    await ms.save();
     // 重新渲染，确保轮数计算正确
     renderSummaryUI(); 
 }
 
 window.addNewSummaryItem = function() {
-    const friend = friendsData[currentChatId];
-    if (!friend.summaries) friend.summaries = [];
+    const ms = currentMemoryStore();
+    if (!ms) return;
+    const friend = ms.store;
+    if (!Array.isArray(friend.summaries)) friend.summaries = [];
     friend.summaries.push(createMemoryCard('手动编写的补充记忆...', {
         kind: 'manual', startTurn: 0, endTurn: 0
     }));
-    saveFriendsData();
+    ms.save();
     renderSummaryUI();
 }
 
@@ -11626,15 +11857,38 @@ window.addRelationshipLog = function() {
 window.clearAllSummaries = async function() {
     if (!confirm('⚠️ 警告！\n\n确定要一键清空所有的【剧情总结】和【关系跃升事件】吗？\n清空后 AI 将彻底失去对历史大纲的记忆，且此操作不可逆！')) return;
     
-    const friend = friendsData[currentChatId];
-    if (friend) {
-        friend.summaries = [];
-        friend.relationshipLog = [];
-        await saveFriendsData();
+    const ms = currentMemoryStore();
+    if (ms) {
+        ms.store.summaries = [];
+        if (ms.kind === 'single') ms.store.relationshipLog = [];
+        await ms.save();
         renderSummaryUI();
         alert('脑白金洗礼完成，历史记忆已全部清空。');
     }
 }
+
+// === 记忆类型筛选 & 合并重复 ===
+window.setMemoryFilter = function(filter) {
+    currentMemoryFilter = filter || 'all';
+    renderSummaryUI();
+};
+
+window.mergeDuplicateMemories = async function() {
+    const ms = currentMemoryStore();
+    if (!ms) return;
+    const friend = ms.store;
+    if (!Array.isArray(friend.summaries) || !friend.summaries.length) return alert('暂无可合并的记忆');
+    const before = friend.summaries.length;
+    const snapshot = JSON.parse(JSON.stringify(friend.summaries));
+    const result = dedupeMemories(friend.summaries);
+    const merged = before - result.items.length;
+    if (!merged) return alert('没有发现重复记忆');
+    if (!confirm(`发现 ${merged} 条重复记忆，合并后剩 ${result.items.length} 条？\n（重要记忆和不同状态的记忆不会被合并）`)) return;
+    friend.summaries = result.items;
+    await ms.save();
+    if (typeof showMemoryReviewToast === 'function') showMemoryReviewToast(result.changes, snapshot, currentChatId, currentChatType);
+    renderSummaryUI();
+};
 
 // =========================================
 // 4. 触发总结的核心引擎 (手动/自动公用)
