@@ -1485,8 +1485,10 @@ function applyPresetRegexScripts(text, scripts, placement = 'ai', render = false
 
     for (const script of scripts) {
         if (!script || !script.regex) continue;
-        if ((script.placement || 'ai') !== placement) continue;
-        if (script.markdownOnly && !render) continue;
+        const scriptPlacement = script.placement || 'ai';
+        if (scriptPlacement !== placement) continue;
+        // 用户输入没有独立展示层，markdownOnly 对该位置不生效
+        if (scriptPlacement !== 'user' && script.markdownOnly && !render) continue;
         try {
             const flags = typeof script.flags === 'string' && script.flags ? script.flags : 'g';
             const regex = new RegExp(script.regex, flags);
@@ -8999,10 +9001,12 @@ function appendOfflineEntry(role, text, name, msgId, reasoning = null) {
     // 如果没有传ID，生成一个临时的，方便操作DOM
     const safeId = msgId || ('temp_' + Date.now() + Math.random());
     div.setAttribute('data-msg-id', safeId); 
+    div.dataset.msgText = String(text || '');
     if (role === 'ai' && reasoning) div.dataset.reasoning = String(reasoning);
 
-    // Markdown处理
-    let formattedText = text
+    // Markdown处理；markdownOnly 正则只改展示，dataset 与历史保留原文
+    const displayText = role === 'ai' ? applyMarkdownOnlyRegexForDisplay(text, 'ai') : text;
+    let formattedText = displayText
         .replace(/\*(.*?)\*/g, '<i>*$1*</i>')
         .replace(/「(.*?)」/g, '<b>「$1」</b>')
         .replace(/\n/g, '<br>');
@@ -9634,8 +9638,8 @@ window.openModifyOffline = function(msgId) {
     const el = document.querySelector(`.offline-entry[data-msg-id="${msgId}"]`);
     if(!el) return;
     
-    // 获取纯文本
-    let rawText = el.querySelector('.oe-text').innerText; 
+    // 获取原始文本，避免把 markdownOnly 的展示替换带回编辑器
+    let rawText = el.dataset.msgText !== undefined ? el.dataset.msgText : el.querySelector('.oe-text').innerText;
     
     currentModifyingMsgId = msgId;
     document.getElementById('modify-text-input').value = rawText;
@@ -9655,7 +9659,9 @@ window.confirmModifyOffline = async function() {
     // UI 更新
     const el = document.querySelector(`.offline-entry[data-msg-id="${currentModifyingMsgId}"]`);
     if(el) {
-        let formattedText = newText
+        el.dataset.msgText = newText;
+        const displayText = el.classList.contains('ai') ? applyMarkdownOnlyRegexForDisplay(newText, 'ai') : newText;
+        let formattedText = displayText
             .replace(/\*(.*?)\*/g, '<i>*$1*</i>')
             .replace(/「(.*?)」/g, '<b>「$1」</b>')
             .replace(/\n/g, '<br>');
@@ -10235,6 +10241,16 @@ window.handleImportPresets = function(input) {
 
 // === 正则脚本编辑器逻辑 ===
 
+// 用户输入没有 markdownOnly 展示阶段，选择该位置时禁用并取消勾选
+window.handleRegexPlacementChange = function(select) {
+    const item = select.closest('.regex-script-item');
+    const markdown = item && item.querySelector('.r-markdown');
+    if (!markdown) return;
+    const isUser = select.value === 'user';
+    if (isUser) markdown.checked = false;
+    markdown.disabled = isUser;
+};
+
 // 渲染脚本列表
 function renderRegexList(scripts) {
     const container = document.getElementById('pe-regex-container');
@@ -10269,14 +10285,14 @@ function renderRegexList(scripts) {
             <div class="regex-row" style="display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap;">
                 <div style="display:flex; align-items:center; gap:8px;">
                     <span style="font-size: calc(10px * var(--font-scale)); color:#999; letter-spacing:1px; font-weight:700; text-transform:uppercase;">Placement</span>
-                    <select class="r-placement" style="border:1px solid #e9e9e9; border-radius:8px; background:#fafafa; padding:5px 8px; font-size: calc(12px * var(--font-scale)); color:#333; outline:none;">
+                    <select class="r-placement" onchange="handleRegexPlacementChange(this)" style="border:1px solid #e9e9e9; border-radius:8px; background:#fafafa; padding:5px 8px; font-size: calc(12px * var(--font-scale)); color:#333; outline:none;">
                         <option value="user" ${placement === 'user' ? 'selected' : ''}>用户输入</option>
                         <option value="ai" ${placement === 'ai' ? 'selected' : ''}>AI 输出</option>
                         <option value="think" ${placement === 'think' ? 'selected' : ''}>思考内容</option>
                     </select>
                 </div>
                 <label style="display:flex; align-items:center; gap:6px; font-size: calc(11px * var(--font-scale)); color:#666; cursor:pointer;">
-                    <input type="checkbox" class="r-markdown" ${script.markdownOnly ? 'checked' : ''}> 仅 Markdown 展示
+                    <input type="checkbox" class="r-markdown" ${script.markdownOnly && placement !== 'user' ? 'checked' : ''} ${placement === 'user' ? 'disabled' : ''}> 仅 Markdown 展示
                 </label>
             </div>
             <div style="display:flex; flex-direction:column; gap:6px;">
@@ -10316,7 +10332,7 @@ window.addRegexScriptItem = function() {
         <div class="regex-row" style="display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap;">
             <div style="display:flex; align-items:center; gap:8px;">
                 <span style="font-size: calc(10px * var(--font-scale)); color:#999; letter-spacing:1px; font-weight:700; text-transform:uppercase;">Placement</span>
-                <select class="r-placement" style="border:1px solid #e9e9e9; border-radius:8px; background:#fafafa; padding:5px 8px; font-size: calc(12px * var(--font-scale)); color:#333; outline:none;">
+                <select class="r-placement" onchange="handleRegexPlacementChange(this)" style="border:1px solid #e9e9e9; border-radius:8px; background:#fafafa; padding:5px 8px; font-size: calc(12px * var(--font-scale)); color:#333; outline:none;">
                     <option value="user">用户输入</option>
                     <option value="ai" selected>AI 输出</option>
                     <option value="think">思考内容</option>
@@ -10577,13 +10593,14 @@ window.savePresetEditor = function() {
         const original = existing && originalIndex >= 0 && existing.regexScripts?.[originalIndex]
             ? existing.regexScripts[originalIndex] : {};
         const placementEl = el.querySelector('.r-placement');
+        const placement = placementEl ? placementEl.value : (original.placement || 'ai');
         scripts.push({
             ...original,
             regex,
             flags: el.querySelector('.r-flags').value,
             replace: el.querySelector('.r-replace').value,
-            placement: placementEl ? placementEl.value : (original.placement || 'ai'),
-            markdownOnly: !!(el.querySelector('.r-markdown') && el.querySelector('.r-markdown').checked)
+            placement,
+            markdownOnly: placement === 'user' ? false : !!(el.querySelector('.r-markdown') && el.querySelector('.r-markdown').checked)
         });
     });
 
@@ -10759,20 +10776,33 @@ window.selectOfflineOption = function(optionText) {
     // 自动发送
     sendOfflineMessage();
 }
-// 线上模式重回 (和酒馆一样)
+// 线上模式重回：按消息 ID 截断数据库，保留其余消息的原始字段与时间戳
 async function performOnlineRegen(rowElement) {
     if (!rowElement || !currentChatId) return;
+    const msgId = rowElement.getAttribute('data-msg-id');
+    if (!msgId) return;
 
-    // 删除当前行及后续DOM
+    const history = await loadChatHistory(currentChatId);
+    const index = (history || []).findIndex(m => m.id === msgId);
+    if (index < 0) {
+        showAiErrorModal('无法重回', '没有在聊天历史中找到这条消息，请先重新打开聊天再试。');
+        return;
+    }
+
+    const laterCount = history.length - index - 1;
+    if (laterCount > 0 && !confirm(`重回会删除这条消息及其后的 ${laterCount} 条消息（包括你后面发送的内容），是否继续？`)) {
+        return;
+    }
+
+    await IDB.set(scopedChatKey(currentChatId), history.slice(0, index));
+
+    // 删除当前行及后续 DOM，包括时间分隔条
     let node = rowElement;
     while (node) {
         const next = node.nextElementSibling;
         node.remove();
         node = next;
     }
-
-    // 根据当前DOM重建历史
-    await rebuildHistoryFromChatDom(currentChatId);
 
    // 重新触发AI回复 (不附加新的用户消息)
     const aiBtn = document.getElementById('triggerAiReply');
@@ -10784,38 +10814,6 @@ async function performOnlineRegen(rowElement) {
             aiBtn.classList.remove('processing');
         }
     });
-}
-
-async function rebuildHistoryFromChatDom(chatId) {
-    const rows = Array.from(document.querySelectorAll('#chatMessages .chat-row'));
-    const rebuilt = rows.map(r => {
-        let type = 'received';
-        if (r.classList.contains('sent')) type = 'sent';
-        if (r.classList.contains('system')) type = 'system';
-        
-        const text = r.getAttribute('data-msg-text') ||
-                     r.querySelector('.bubble-content-main')?.innerText || 
-                     r.querySelector('.msg-system-greeting')?.innerText || '';
-        const translation = r.querySelector('.bubble-translation')?.innerText || null;
-        const senderName = r.getAttribute('data-msg-sender') || (type === 'sent' ? 'ME' : currentChatId);
-        const customAvatar = type === 'received' ? (r.querySelector('.chat-avatar-img')?.src || '') : '';
-        // 核心修复：找回原来的 ID，丢了 ID 就删不掉了
-        const msgId = r.getAttribute('data-msg-id') || ('msg_' + Date.now() + '_' + Math.random().toString(36).substr(2, 5));
-        const reasoning = r.dataset.reasoning || '';
-
-        return {
-            id: msgId,
-            text,
-            type,
-            senderName,
-            customAvatar,
-            translation,
-            ...(reasoning ? { reasoning } : {}),
-            timestamp: Date.now()
-        };
-    });
-
-    await IDB.set(scopedChatKey(chatId), rebuilt);
 }
 /* =========================================
    [重构] 语音交互逻辑 (弹窗控制与气泡渲染)
