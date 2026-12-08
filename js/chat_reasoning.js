@@ -46,11 +46,16 @@ function isReasoningHidden() {
 }
 
 function createReasoningDetails(reasoning) {
-    const text = String(reasoning || '').trim();
-    if (!text || isReasoningHidden()) return null;
+    const rawText = String(reasoning || '').trim();
+    if (!rawText || isReasoningHidden()) return null;
+    // 展示层才执行 markdownOnly 思考脚本，原始 reasoning 仍会写入历史
+    const text = typeof applyMarkdownOnlyRegexForDisplay === 'function'
+        ? String(applyMarkdownOnlyRegexForDisplay(rawText, 'think') || '').trim()
+        : rawText;
+    if (!text) return null;
     const details = document.createElement('details');
     details.className = 'message-reasoning';
-    details.dataset.reasoning = text;
+    details.dataset.reasoning = rawText;
 
     const summary = document.createElement('summary');
     summary.innerHTML = '<span class="message-reasoning-label"><i class="fas fa-lightbulb"></i> 思考过程</span><i class="fas fa-chevron-down message-reasoning-chevron"></i>';

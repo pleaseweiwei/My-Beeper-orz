@@ -1382,6 +1382,47 @@ function saveAllSettings() {
     }
 }
 
+// 隐藏思考开关：立即保存并刷新当前已渲染的思考区
+function refreshVisibleReasoningUI() {
+    const hidden = isReasoningHidden();
+    document.querySelectorAll('#chatMessages .chat-row.received').forEach(row => {
+        const wrapper = row.querySelector('.message-content-wrapper');
+        if (!wrapper) return;
+        const existing = wrapper.querySelector('.message-reasoning');
+        if (hidden) {
+            if (existing) existing.remove();
+            return;
+        }
+        if (!existing && row.dataset.reasoning) {
+            const details = createReasoningDetails(row.dataset.reasoning);
+            if (details) wrapper.insertBefore(details, wrapper.firstChild);
+        }
+    });
+    document.querySelectorAll('#offline-log-container .offline-entry.ai').forEach(entry => {
+        const existing = entry.querySelector('.message-reasoning');
+        if (hidden) {
+            if (existing) existing.remove();
+            return;
+        }
+        if (!existing && entry.dataset.reasoning) {
+            const details = createReasoningDetails(entry.dataset.reasoning);
+            const textEl = entry.querySelector('.oe-text');
+            if (details) entry.insertBefore(details, textEl || entry.firstChild);
+        }
+    });
+}
+
+window.handleHideReasoningToggle = function() {
+    const toggle = document.getElementById('hide-reasoning-toggle');
+    const hidden = toggle ? toggle.checked : false;
+    try {
+        const settings = JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}');
+        settings.hideReasoning = hidden;
+        localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
+    } catch (e) {}
+    refreshVisibleReasoningUI();
+};
+
 function saveNewPreset() {
     const name = document.getElementById('preset-name-input').value.trim();
     if(!name) return;
@@ -1460,6 +1501,17 @@ function applyPresetRegexScripts(text, scripts, placement = 'ai', render = false
     }
     return result;
 }
+
+// markdownOnly 脚本只在渲染时执行，历史与后续 prompt 始终保留原文
+function applyMarkdownOnlyRegexForDisplay(text, placement = 'ai') {
+    if (!text) return text;
+    const preset = typeof getActiveGenerationPreset === 'function' ? getActiveGenerationPreset() : null;
+    const scripts = preset && Array.isArray(preset.regexScripts) ? preset.regexScripts : [];
+    const displayScripts = scripts.filter(script => script && script.markdownOnly);
+    if (!displayScripts.length) return text;
+    return applyPresetRegexScripts(text, displayScripts, placement, true);
+}
+window.applyMarkdownOnlyRegexForDisplay = applyMarkdownOnlyRegexForDisplay;
 
 // 兼容导入预设里常见的 placement 数组/字符串
 function normalizeImportedRegexPlacement(raw) {
@@ -3233,7 +3285,7 @@ Format matters, but staying in character as ${charName} is the absolute priority
         const responseMessage = data?.choices?.[0]?.message || {};
         const parsedResponse = splitAIResponseReasoning(responseMessage.content, responseMessage);
         let aiReply = parsedResponse.content;
-        const responseReasoning = applyPresetRegexScripts(parsedResponse.reasoning, activePresetScripts, 'think', true);
+        const responseReasoning = applyPresetRegexScripts(parsedResponse.reasoning, activePresetScripts, 'think');
 
         if (!aiReply) {
             showAiErrorModal('线上生成空回', '返回数据为空。');
@@ -3244,7 +3296,7 @@ Format matters, but staying in character as ${charName} is the absolute priority
             aiReply = checkForVideoCallRequest(aiReply, currentChatId);
         }
 
-        aiReply = applyPresetRegexScripts(aiReply, activePresetScripts, 'ai', true);
+        aiReply = applyPresetRegexScripts(aiReply, activePresetScripts, 'ai');
 
         // === 处理返回结果 ===
         if (targetChatType === 'group') {
@@ -6062,7 +6114,11 @@ window.appendMessage = function(text, type, customAvatar = null, senderName = nu
     mainContent.className = 'bubble-content-main';
     
      // === [修改位置] 将换行转义与表情包渲染合并处理 ===
-    let parsedText = text.replace(/\n/g, '<br>');
+    // markdownOnly 正则只改展示文本；row.dataset 与历史仍保存原始 text
+    const displayText = (type === 'received' && !isRichContent)
+        ? applyMarkdownOnlyRegexForDisplay(text, 'ai')
+        : text;
+    let parsedText = displayText.replace(/\n/g, '<br>');
     
     // 捕获形如 [表情:xxx] 的占位符，替换为纯图片（不显示名字）
     parsedText = parsedText.replace(/\[表情:(.*?)\]/g, (match, p1) => {
@@ -8943,6 +8999,7 @@ function appendOfflineEntry(role, text, name, msgId, reasoning = null) {
     // 如果没有传ID，生成一个临时的，方便操作DOM
     const safeId = msgId || ('temp_' + Date.now() + Math.random());
     div.setAttribute('data-msg-id', safeId); 
+    if (role === 'ai' && reasoning) div.dataset.reasoning = String(reasoning);
 
     // Markdown处理
     let formattedText = text
@@ -10184,10 +10241,10 @@ function renderRegexList(scripts) {
     container.innerHTML = '';
 
     const escapeAttr = (str) => String(str || '')
-        .replace(/&/g, '&')
-        .replace(/"/g, '"')
-        .replace(/</g, '<')
-        .replace(/>/g, '>');
+        .replace(/&/g, '&amp;')
+        .replace(/"/g, '&quot;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;');
 
     (scripts || []).forEach((script, index) => {
         const div = document.createElement('div');
