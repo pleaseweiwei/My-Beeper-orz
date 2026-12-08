@@ -110,6 +110,25 @@ async function main() {
         assert.equal(sandbox.getChatStreamPreviewText('正文[STATUS_START]尚未完成'), '正文');
     });
 
+    await test('剧情记忆保留核心与最新，并按当前输入检索和截断', () => {
+        const sandbox = { console, window: {} };
+        vm.createContext(sandbox);
+        vm.runInContext(read('js/chat_memory.js'), sandbox);
+        const items = [
+            { text: '我们曾经在北京看雪' },
+            { text: '核心：双方始终互相信任', isCondensed: true },
+            { text: '上周去了上海' },
+            { text: '今天一起聊了晚饭' }
+        ];
+        const selected = sandbox.selectRelevantMemories(items, '还记得北京看雪吗', { limit: 4, maxChars: 300 });
+        assert.deepEqual(Array.from(selected, item => item.text), ['我们曾经在北京看雪', '核心：双方始终互相信任', '今天一起聊了晚饭']);
+        const latestOnly = sandbox.selectRelevantMemories(items, '', { limit: 4, maxChars: 300 });
+        assert.deepEqual(Array.from(latestOnly, item => item.text), ['核心：双方始终互相信任', '今天一起聊了晚饭']);
+        const capped = sandbox.selectRelevantMemories([{ text: '核'.repeat(150), isCondensed: true }, { text: '新'.repeat(150) }], '', { limit: 4, maxChars: 120 });
+        assert.equal(capped.length, 2);
+        assert.ok(capped.reduce((sum, item) => sum + item.text.length, 0) <= 120);
+    });
+
     await test('正则区分提示词阶段与 markdownOnly 展示阶段', () => {
         const localStorage = createStore();
         localStorage.setItem('myCoolPhone_aiSettings', JSON.stringify({ activePresetId: 'p' }));
@@ -188,7 +207,7 @@ async function main() {
     });
 
     await test('Android 共有资源与关键聊天逻辑保持同步', () => {
-        for (const relative of ['js/chat_macros.js', 'js/chat_reasoning.js', 'js/chat_stream.js', 'css/modules.css']) {
+        for (const relative of ['js/chat_macros.js', 'js/chat_reasoning.js', 'js/chat_stream.js', 'js/chat_memory.js', 'css/modules.css']) {
             assert.equal(read(relative), read('android/app/src/main/assets/www', relative), `${relative} 与 Android 不一致`);
         }
         const androidApps = read('android/app/src/main/assets/www/js/apps.js');
@@ -202,9 +221,11 @@ async function main() {
             const macros = html.indexOf('js/chat_macros.js');
             const reasoning = html.indexOf('js/chat_reasoning.js');
             const stream = html.indexOf('js/chat_stream.js');
+            const memory = html.indexOf('js/chat_memory.js');
             const apps = html.indexOf('js/apps.js');
-            assert.ok(macros >= 0 && reasoning > macros && stream > reasoning && apps > stream, '脚本加载顺序错误');
+            assert.ok(macros >= 0 && reasoning > macros && stream > reasoning && memory > stream && apps > memory, '脚本加载顺序错误');
             assert.ok(html.includes('hide-reasoning-toggle'), '缺少思考隐藏开关');
+            assert.ok(html.includes('cs-memory-retrieval-toggle'), '缺少记忆检索开关');
         }
     });
 

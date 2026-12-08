@@ -2153,6 +2153,26 @@
         <span style="font-size: calc(12px * var(--font-scale));color:#bbb;font-weight:700;">轮</span>
     </div>
 </div>
+                <div class="cs-row">
+                    <div style="flex:1;">
+                        <div class="cs-row-label">剧情记忆按需检索</div>
+                        <div class="cs-row-sub">保留核心与最新记忆，按当前输入补充相关内容</div>
+                    </div>
+                    <label class="switch" style="margin:0;flex-shrink:0;">
+                        <input type="checkbox" id="cs-memory-retrieval-toggle" onchange="document.getElementById('cs-memory-retrieval-box').style.display=this.checked?'block':'none'">
+                        <span class="slider round"></span>
+                    </label>
+                </div>
+                <div class="cs-col" id="cs-memory-retrieval-box" style="display:none;">
+                    <div style="display:flex;gap:12px;">
+                        <label style="flex:1;font-size:calc(11px * var(--font-scale));color:#888;">最多条数
+                            <input type="number" id="cs-memory-retrieval-limit" min="1" max="20" value="4" style="width:100%;margin-top:6px;text-align:center;border:1px solid #eee;border-radius:10px;padding:8px;background:#f9f9f9;outline:none;">
+                        </label>
+                        <label style="flex:1;font-size:calc(11px * var(--font-scale));color:#888;">最多字数
+                            <input type="number" id="cs-memory-retrieval-chars" min="100" max="8000" step="100" value="1200" style="width:100%;margin-top:6px;text-align:center;border:1px solid #eee;border-radius:10px;padding:8px;background:#f9f9f9;outline:none;">
+                        </label>
+                    </div>
+                </div>
 
                 <div class="cs-col">
                     <div class="cs-field-title" style="margin-bottom:12px;">REPLY BUBBLES</div>
@@ -4674,6 +4694,7 @@
     <script src="js/chat_macros.js"></script>
     <script src="js/chat_reasoning.js"></script>
     <script src="js/chat_stream.js"></script>
+    <script src="js/chat_memory.js"></script>
     <script src="js/app_imagegen.js"></script>
     <script src="js/apps.js"></script>
     <script src="js/app_worldbook.js"></script>

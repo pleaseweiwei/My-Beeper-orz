@@ -2920,9 +2920,17 @@ ${envContext}
 - 你的钱包余额: 8888 金币
 `);
 
-        if (f.summaries && f.summaries.length > 0) {
-            const coreSummaries = f.summaries.filter(s => s.isCondensed);
-            const recentSummaries = f.summaries.filter(s => !s.isCondensed);
+        const useMemoryRetrieval = chatSettings.memoryRetrievalEnabled === true && typeof selectRelevantMemories === 'function';
+        const memoryOptions = {
+            limit: chatSettings.memoryRetrievalLimit || 4,
+            maxChars: chatSettings.memoryRetrievalChars || 1200
+        };
+        const promptSummaries = useMemoryRetrieval
+            ? selectRelevantMemories(f.summaries, userMessage, memoryOptions)
+            : (f.summaries || []);
+        if (promptSummaries.length > 0) {
+            const coreSummaries = promptSummaries.filter(s => s.isCondensed);
+            const recentSummaries = promptSummaries.filter(s => !s.isCondensed);
             let summaryBlock = '';
             if (coreSummaries.length > 0) {
                 summaryBlock += `- **核心大纲**: ${coreSummaries.map(s => s.text).join(' | ')}\n`;
@@ -2932,8 +2940,11 @@ ${envContext}
             }
             addPromptBlock('summaries', summaryBlock);
         }
-        if (f.relationshipLog && f.relationshipLog.length > 0) {
-            addPromptBlock('relationship_log', `- **关系里程碑**: ${f.relationshipLog.map(r => r.text).join(' | ')}\n`);
+        const promptRelationships = useMemoryRetrieval
+            ? selectRelevantMemories(f.relationshipLog, userMessage, { limit: Math.min(3, memoryOptions.limit), maxChars: Math.min(600, memoryOptions.maxChars) })
+            : (f.relationshipLog || []);
+        if (promptRelationships.length > 0) {
+            addPromptBlock('relationship_log', `- **关系里程碑**: ${promptRelationships.map(r => r.text).join(' | ')}\n`);
         }
 
           // 【关键】：把格式约束剥离出来，存入临时变量，稍后放在聊天记录的最后面
@@ -4256,6 +4267,14 @@ window.openChatSettingsPage = function() {
 
     // --- 5. 填充高级设置 ---
     document.getElementById('cs-memory-limit').value = settings.memoryLimit || 20;
+    const memoryRetrievalToggle = document.getElementById('cs-memory-retrieval-toggle');
+    if (memoryRetrievalToggle) {
+        memoryRetrievalToggle.checked = settings.memoryRetrievalEnabled === true;
+        const box = document.getElementById('cs-memory-retrieval-box');
+        if (box) box.style.display = memoryRetrievalToggle.checked ? 'block' : 'none';
+        document.getElementById('cs-memory-retrieval-limit').value = settings.memoryRetrievalLimit || 4;
+        document.getElementById('cs-memory-retrieval-chars').value = settings.memoryRetrievalChars || 1200;
+    }
     
     // 翻译设置 (下拉框和输入框)
     document.getElementById('cs-translation-mode').value = settings.translationMode || 'off';
@@ -4696,6 +4715,12 @@ window.saveChatSettings = async function () {
 
     const memLimitEl = document.getElementById('cs-memory-limit');
     if (memLimitEl) friend.chatSettings.memoryLimit = parseInt(memLimitEl.value) || 20;
+    const memoryRetrievalEl = document.getElementById('cs-memory-retrieval-toggle');
+    if (memoryRetrievalEl) {
+        friend.chatSettings.memoryRetrievalEnabled = memoryRetrievalEl.checked;
+        friend.chatSettings.memoryRetrievalLimit = Math.max(1, Math.min(20, parseInt(document.getElementById('cs-memory-retrieval-limit').value) || 4));
+        friend.chatSettings.memoryRetrievalChars = Math.max(100, Math.min(8000, parseInt(document.getElementById('cs-memory-retrieval-chars').value) || 1200));
+    }
     
     const transModeEl = document.getElementById('cs-translation-mode');
     if (transModeEl) friend.chatSettings.translationMode = transModeEl.value;
