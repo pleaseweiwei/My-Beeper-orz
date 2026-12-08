@@ -10794,7 +10794,15 @@ async function performOnlineRegen(rowElement) {
         return;
     }
 
-    await IDB.set(scopedChatKey(currentChatId), history.slice(0, index));
+    const truncated = history.slice(0, index);
+    // 同步内存缓存并取消待写入，否则下一条消息会把旧历史重新写回数据库
+    if (chatHistorySaveTimers[currentChatId]) {
+        clearTimeout(chatHistorySaveTimers[currentChatId]);
+        delete chatHistorySaveTimers[currentChatId];
+    }
+    chatHistoryCache[currentChatId] = truncated;
+    await IDB.set(scopedChatKey(currentChatId), truncated);
+    window._currentChatHistory = truncated;
 
     // 删除当前行及后续 DOM，包括时间分隔条
     let node = rowElement;
@@ -10803,6 +10811,7 @@ async function performOnlineRegen(rowElement) {
         node.remove();
         node = next;
     }
+    window._currentChatRenderedCount = Math.max(0, Math.min(Number(window._currentChatRenderedCount) || 0, truncated.length));
 
    // 重新触发AI回复 (不附加新的用户消息)
     const aiBtn = document.getElementById('triggerAiReply');
