@@ -276,8 +276,17 @@ async function generateImagePollinations(prompt, options = {}) {
 // 自定义接口（中转站 / OpenAI 兼容 /images/generations）
 // =========================================
 
-function getCustomImgApiUrl(endpoint) {
+// 归一化生图接口地址：带了 /v1 就不动，没带就自动补上（和聊天 API 行为一致）
+function normalizeImgEndpoint(endpoint) {
     let base = (endpoint || '').trim().replace(/\/+$/, '');
+    if (!base) return '';
+    if (/\/images\/generations$/.test(base)) return base; // 已经是完整接口地址
+    if (base.endsWith('/v1')) return base;
+    return base + '/v1';
+}
+
+function getCustomImgApiUrl(endpoint) {
+    const base = normalizeImgEndpoint(endpoint);
     if (!base) throw new Error('请先在 API 设置里填写自定义生图接口地址。');
     if (/\/images\/generations$/.test(base)) return base;
     return base + (base.endsWith('/v1') ? '/images/generations' : '/v1/images/generations');
@@ -443,6 +452,14 @@ async function parseAndHandleImageCommands(rawReply, chatId) {
     while ((match = naiTagRegex.exec(rawReply)) !== null) {
         const prompt = match[1];
         imageTasks.push({ prompt, engine: 'nai', original: match[0] });
+        processedReply = processedReply.replace(match[0], '').trim();
+    }
+
+    // 格式4：[GENIMG:prompt] —— 走用户当前选中的引擎（自定义接口 / NAI / Pollinations 均可）
+    const genImgRegex = /\[GENIMG:([^\]]+)\]/gi;
+    while ((match = genImgRegex.exec(rawReply)) !== null) {
+        const prompt = match[1];
+        imageTasks.push({ prompt, engine: (loadImagegenSettings().activeEngine || 'pollinations'), original: match[0] });
         processedReply = processedReply.replace(match[0], '').trim();
     }
 
@@ -845,9 +862,19 @@ window.openImagegenTestModal = function() {
         document.body.appendChild(modal);
     }
     modal.classList.add('active');
+    const s = loadImagegenSettings();
     // 默认选中当前使用的引擎
     const engineSelect = document.getElementById('imgtest-engine');
-    if (engineSelect) engineSelect.value = loadImagegenSettings().activeEngine || 'pollinations';
+    if (engineSelect) engineSelect.value = s.activeEngine || 'pollinations';
+    // 直接复用“高级参数”里填好的正负提示词，不用再重新输入一遍
+    const posEl = document.getElementById('imgtest-positive');
+    const negEl = document.getElementById('imgtest-negative');
+    if (posEl) posEl.value = s.naiDefaultPositive || '';
+    if (negEl) negEl.value = s.naiDefaultNegative || '';
+    // 一键测试：打开后如果有正面提示词就直接跑
+    if (posEl && posEl.value.trim()) {
+        setTimeout(() => { if (typeof runImagegenTest === 'function') runImagegenTest(); }, 250);
+    }
 };
 
 window.runImagegenTest = async function() {
@@ -892,6 +919,47 @@ window.runImagegenTest = async function() {
     } finally {
         btn.innerHTML = '生成';
         btn.disabled = false;
+    }
+};
+
+// =========================================
+// 自定义接口：拉取 /v1/models 填充模型框
+// =========================================
+window.fetchAndPopulateImageModels = async function() {
+    const endpointEl = document.getElementById('custom-img-endpoint');
+    const keyEl = document.getElementById('custom-img-key');
+    const modelEl = document.getElementById('custom-img-model');
+    const btn = document.getElementById('custom-img-fetch-models-btn');
+    if (!endpointEl || !modelEl) return;
+    const endpoint = normalizeImgEndpoint(endpointEl.value);
+    if (!endpoint) { if (typeof showToast === 'function') showToast('请先填写接口地址'); return; }
+    endpointEl.value = endpoint;
+    if (btn) { const i = btn.querySelector('i'); if (i) i.classList.add('fa-spin'); }
+    try {
+        const headers = { 'Content-Type': 'application/json' };
+        const key = keyEl && keyEl.value ? keyEl.value.trim() : '';
+        if (key) headers['Authorization'] = `Bearer ${key}`;
+        const res = await fetch(endpoint + '/models', { method: 'GET', headers });
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        const data = await res.json();
+        let list = document.getElementById('custom-img-model-list');
+        if (!list) { list = document.createElement('datalist'); list.id = 'custom-img-model-list'; document.body.appendChild(list); }
+        list.innerHTML = '';
+        const ids = [];
+        if (data.data && Array.isArray(data.data)) {
+            data.data.forEach(item => { if (item && item.id) { ids.push(item.id); const o = document.createElement('option'); o.value = item.id; list.appendChild(o); } });
+        }
+        if (ids.length) {
+            modelEl.setAttribute('list', 'custom-img-model-list');
+            if (!modelEl.value || !ids.includes(modelEl.value)) modelEl.value = ids[0];
+            if (typeof showToast === 'function') showToast(`已加载 ${ids.length} 个模型`);
+        } else {
+            if (typeof showToast === 'function') showToast('未获取到模型列表');
+        }
+    } catch (e) {
+        if (typeof showToast === 'function') showToast('获取模型失败：' + String(e.message || e).slice(0, 40));
+    } finally {
+        if (btn) { const i = btn.querySelector('i'); if (i) i.classList.remove('fa-spin'); }
     }
 };
 
@@ -957,9 +1025,9 @@ window.initImagegenSettingsUI = function() {
     const cKey = document.getElementById('custom-img-key');
     const cModel = document.getElementById('custom-img-model');
     const cSize = document.getElementById('custom-img-size');
-    if (cEndpoint) cEndpoint.value = settings.customImgEndpoint || '';
+    if (cEndpoint) cEndpoint.value = normalizeImgEndpoint(settings.customImgEndpoint) || '';
     if (cKey) cKey.value = settings.customImgKey || '';
-    if (cModel) cModel.value = settings.customImgModel || '';
+    if (cModel) { cModel.value = settings.customImgModel || ''; cModel.setAttribute('list', 'custom-img-model-list'); }
     if (cSize) cSize.value = settings.customImgSize || '1024x1024';
 
     // 通用
@@ -1037,7 +1105,10 @@ window.saveImagegenSettingsUI = function(silent) {
     const cKey = document.getElementById('custom-img-key');
     const cModel = document.getElementById('custom-img-model');
     const cSize = document.getElementById('custom-img-size');
-    if (cEndpoint) settings.customImgEndpoint = cEndpoint.value.trim();
+    if (cEndpoint) {
+        settings.customImgEndpoint = normalizeImgEndpoint(cEndpoint.value);
+        cEndpoint.value = settings.customImgEndpoint; // 显示归一化后的地址
+    }
     if (cKey) settings.customImgKey = cKey.value.trim();
     if (cModel) settings.customImgModel = cModel.value.trim() || 'dall-e-3';
     if (cSize) settings.customImgSize = cSize.value;

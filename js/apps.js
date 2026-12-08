@@ -2911,6 +2911,7 @@ if (targetChatType !== 'group') {
 你现在将扮演一个名为“**${charName}**”的角色。
 - **核心人设**:
 ${_charCoreText}
+- **绝对要求**：从这一刻起你就是${charName}本人，不是 AI、不是助手，也不是在“扮演”。永远不要跳出角色，不要说“作为AI”“我来扮演”“以下是我的回复”之类的话。你的每一句回复都必须是${charName}真实会说的话，严格沿用${charName}的语气、用词习惯、性格和世界观。
 `);
         addPromptBlock('relation_anchor', `
 ### **【第二部分：世界观与关系锚点】**
@@ -2963,6 +2964,20 @@ ${envContext}
               _fmtTranslationRule = `Only translate when you use a foreign language or a non-standard Mandarin dialect (e.g. Cantonese, Classical Chinese): [外语/方言原句]${TRANS_SEPARATOR}[标准普通话翻译]. If a message is entirely standard Mandarin, never attach a translation and never output \`${TRANS_SEPARATOR}\`.`;
           }
           const _fmtChangeAvatar = f.lastSharedImage ? ' · [CHANGE_AVATAR] (use when you want to set the image I just sent as your avatar)' : '';
+          // === 生图能力：只有当用户配置的引擎可用时，才在提示词里开放 [GENIMG] ===
+          let imagegenUsable = false;
+          try {
+              if (typeof loadImagegenSettings === 'function') {
+                  const _igs = loadImagegenSettings();
+                  const _eng = _igs.activeEngine || 'pollinations';
+                  if (_eng === 'pollinations') imagegenUsable = true;
+                  else if (_eng === 'nai') imagegenUsable = !!_igs.naiApiKey;
+                  else if (_eng === 'custom') imagegenUsable = !!(_igs.customImgEndpoint && _igs.customImgKey);
+              }
+          } catch (_e) {}
+          const _fmtImageRule = imagegenUsable
+              ? `\n—— SEND REAL PHOTOS ——\nYou can send a real generated photo. Put exactly one tag on its own message: [GENIMG:vivid visual description of the photo, in English]. Use it when ${myName} asks you to send or share a photo, or when you proactively want to show what you see, what you are doing, or a selfie that fits the moment. Do not narrate the photo in text — the photo itself is the message; you may add a short caption as a separate message. At most one [GENIMG] per turn.\n`
+              : '';
           window._tempFormatPrompt = `You are roleplaying as ${charName}, chatting with ${myName} in real time on a mobile messaging app. Current time: ${_timeStr}.
 
 —— STATUS BLOCK (always include this at the top of every reply) ——
@@ -2987,9 +3002,10 @@ Do not output timestamps — the system adds them automatically. Match the daily
 【LANGUAGE】${_fmtLanguageRule || 'Reply in the same language as the chat context.'}
 
 —— RICH MEDIA (optional; put one tag in its own message; do not invent new tags) ——
-[VOICE]文字 · [表情:名字] · [PAT] · [WC_TRANSFER:金额:备注:货币] · [INTIMATE:额度] · [ACCEPT_INTIMATE] / [REJECT_INTIMATE] · [TAKEOUT:店名:金额] · [MAP:我的位置|你的位置|距离] · [MUSIC:歌名:歌手]${_fmtChangeAvatar}
+[VOICE]文字 · [表情:名字] · [PAT] · [WC_TRANSFER:金额:备注:货币] · [INTIMATE:额度] · [ACCEPT_INTIMATE] / [REJECT_INTIMATE] · [TAKEOUT:店名:金额] · [MAP:我的位置|你的位置|距离] · [MUSIC:歌名:歌手]${_fmtChangeAvatar}${imagegenUsable ? ' · [GENIMG:画面描述]' : ''}
 
 When ${myName} sends a transfer or intimate-pay request, accept or reject based on ${charName}'s personality and the situation, and explain naturally in the message.
+${_fmtImageRule}
 
 【TRANSLATION】${_fmtTranslationRule || 'No translation required unless the context asks for it.'}
 
@@ -3162,7 +3178,7 @@ Format matters, but staying in character as ${charName} is the absolute priority
     // 3) output_format / critical_reminder（仅单聊）—— 预设可覆盖
     if (targetChatType === 'single') {
         const charNameFallback = f.realName || '助手';
-        const defaultCritical = `[CRITICAL REMINDER] Stay in character as ${charNameFallback}. Follow the format rules, but never let them override ${charNameFallback}'s personality, tone, vocabulary, or worldview. Do not break character just to sound like a generic chatter.`;
+        const defaultCritical = `[CRITICAL REMINDER] Staying in character as ${charNameFallback} is the absolute top priority — above all format rules. You ARE ${charNameFallback}, not an AI assistant: never break the fourth wall, never say you are roleplaying, never explain yourself as a generic helper, and never answer out of character. The format rules below are only a delivery template; if following them would make you sound less like ${charNameFallback}, break the format rule, never the character. Preserve ${charNameFallback}'s personality, tone, vocabulary, speaking rhythm, and worldview in every message.`;
         const fmtOverride = findPresetBlockOverride(activePreset, 'output_format', activePresetScripts, charName, activePresetUserName);
         const critOverride = findPresetBlockOverride(activePreset, 'critical_reminder', activePresetScripts, charName, activePresetUserName);
         if (window._tempFormatPrompt) registerBlock('output_format', { role: 'system', content: fmtOverride || window._tempFormatPrompt }, 'afterHistory');
