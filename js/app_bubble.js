@@ -53,7 +53,9 @@ async function callAIAPI(systemPrompt, userMessage, history, _p4, _p5, _silent) 
     }
 
     const data = await response.json();
-    const content = data?.choices?.[0]?.message?.content ?? '';
+    const responseMessage = data?.choices?.[0]?.message || {};
+    const content = responseMessage.content ?? '';
+    window._lastAIResponseReasoning = String(responseMessage.reasoning_content ?? responseMessage.reasoning ?? '');
     if (!content.trim()) throw new Error('API 返回内容为空');
     return content;
 }

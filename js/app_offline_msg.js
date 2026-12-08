@@ -70,7 +70,9 @@ window.callAIAPI = async function(systemPrompt, userMessage, contextMessages, ma
         throw new Error(`callAIAPI: HTTP ${res.status}\n${errText}`);
     }
     const data = await res.json();
-    return (data?.choices?.[0]?.message?.content || '').trim();
+    const responseMessage = data?.choices?.[0]?.message || {};
+    window._lastAIResponseReasoning = String(responseMessage.reasoning_content ?? responseMessage.reasoning ?? '');
+    return (responseMessage.content || '').trim();
 };
 
 // ─────────────────────────────────────────────────────────────────────
@@ -320,6 +322,7 @@ ${historyContext}
 
         // ── 调用 AI ────────────────────────────────────────────────
         let rawText = '';
+        window._lastAIResponseReasoning = '';
         try {
             rawText = await callAIAPI(systemPrompt, userMessage, null, null, null, true);
         } catch (e) {
@@ -333,9 +336,14 @@ ${historyContext}
             return false;
         }
 
-        // ── 解析消息 ───────────────────────────────────────────────
-        // 过滤掉 <think> 标签及其包裹的所有思维链内容，避免变为聊天消息
-        rawText = rawText.replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
+        // ── 解析消息：思考内容与正文分离保存，不在正文中展示 ───────
+        const parsedResponse = splitAIResponseReasoning(rawText);
+        const responseReasoning = [...new Set([
+            String(window._lastAIResponseReasoning || '').trim(),
+            parsedResponse.reasoning
+        ].filter(Boolean))].join('\n\n');
+        window._lastAIResponseReasoning = '';
+        rawText = parsedResponse.content;
 
         const parsedLines = rawText.split('\n')
             .map(l => l.trim())
@@ -378,6 +386,7 @@ ${historyContext}
                     customAvatar:   friend.avatar || '',
                     timestamp:      msgTs,
                     isOfflineBatch: true,
+                    reasoning:      responseReasoning,
                 });
             }
 
@@ -391,6 +400,7 @@ ${historyContext}
                     senderName:     friend.realName || friendId,
                     customAvatar:   friend.avatar || '',
                     isOfflineBatch: true,
+                    reasoning:      responseReasoning,
                 });
             }
         }

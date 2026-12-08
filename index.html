@@ -1326,9 +1326,28 @@
                         <input type="text" id="pe-name" style="width: 100%; border: none; border-bottom: 2px solid #eee; padding: 8px 0; font-size: calc(16px * var(--font-scale)); font-weight: 700; color: #222; outline: none; background: transparent; box-sizing: border-box;" placeholder="输入预设名称...">
                     </div>
 
+                    <details class="preset-generation-settings">
+                        <summary>
+                            <span>生成参数</span>
+                            <small>留空则跟随 API 设置或服务商默认值</small>
+                        </summary>
+                        <div class="preset-generation-grid">
+                            <label>Temp<input type="number" id="pe-temperature" data-generation-param="temperature" min="0" max="2" step="0.1" placeholder="0.7"></label>
+                            <label>Top P<input type="number" data-generation-param="top_p" min="0" max="1" step="0.01" placeholder="留空"></label>
+                            <label>Top K<input type="number" data-generation-param="top_k" min="0" step="1" placeholder="留空"></label>
+                            <label>Min P<input type="number" data-generation-param="min_p" min="0" max="1" step="0.01" placeholder="留空"></label>
+                            <label>Top A<input type="number" data-generation-param="top_a" min="0" step="0.01" placeholder="留空"></label>
+                            <label>频率惩罚<input type="number" data-generation-param="frequency_penalty" step="0.01" placeholder="留空"></label>
+                            <label>存在惩罚<input type="number" data-generation-param="presence_penalty" step="0.01" placeholder="留空"></label>
+                            <label>重复惩罚<input type="number" data-generation-param="repetition_penalty" step="0.01" placeholder="留空"></label>
+                            <label>最大 Tokens<input type="number" data-generation-param="max_tokens" min="1" step="1" placeholder="留空"></label>
+                        </div>
+                        <button type="button" class="preset-generation-clear" onclick="clearPresetGenerationParams()">清空参数覆盖</button>
+                    </details>
+
                     <!-- 新增：多条目提示词容器 -->
                     <div style="background: #fff; padding: 15px; border-radius: 16px; border: 1px solid #ebebeb; box-shadow: 0 4px 15px rgba(0,0,0,0.02); margin-bottom: 15px;">
-                        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 15px;">
+                        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
                             <label style="font-size: calc(11px * var(--font-scale)); color: #888; font-weight: 700; letter-spacing: 1px; margin: 0;">提示词条目 (PROMPTS)</label>
                             <button onclick="addPresetPromptItem()" style="background: #f0f0f0; color: #333; border: none; padding: 4px 10px; border-radius: 6px; font-size: calc(11px * var(--font-scale)); font-weight: 700; cursor: pointer;"><i class="fas fa-plus"></i> 添加条目</button>
                         </div>

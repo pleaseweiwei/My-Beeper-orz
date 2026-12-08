@@ -198,7 +198,7 @@ window.openGroupChat = async function (groupId) {
                 if (!avatar && msg.senderName) {
                     avatar = `https://api.dicebear.com/7.x/avataaars/svg?seed=${encodeURIComponent(msg.senderName)}`;
                 }
-                appendMessage(msg.text, msg.type, avatar, msg.senderName, msg.translation, msg.id);
+                appendMessage(msg.text, msg.type, avatar, msg.senderName, msg.translation, msg.id, msg.timestamp, msg.reasoning);
             }
         });
 
@@ -797,11 +797,10 @@ ${historyText || '(暂无历史记录)'}
         const response = await fetch(apiUrl, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${settings.apiKey}` },
-            body: JSON.stringify({
+            body: JSON.stringify(Object.assign({
                 model: settings.model,
-                messages: finalMessages,
-                temperature: parseFloat(settings.temperature || 0.9)
-            }),
+                messages: finalMessages
+            }, getGenerationPayloadParams(settings, getActiveGenerationPreset()))),
             signal: currentAiController ? currentAiController.signal : undefined
         });
 
@@ -809,7 +808,10 @@ ${historyText || '(暂无历史记录)'}
 
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
         const data = await response.json();
-        let rawReply = data?.choices?.[0]?.message?.content || '';
+        const responseMessage = data?.choices?.[0]?.message || {};
+        const parsedResponse = splitAIResponseReasoning(responseMessage.content, responseMessage);
+        let rawReply = parsedResponse.content;
+        const responseReasoning = parsedResponse.reasoning;
 
         // 清理 markdown 代码块
         rawReply = rawReply.replace(/```json\s*/gi, '').replace(/```\s*/gi, '').trim();
@@ -916,7 +918,7 @@ ${historyText || '(暂无历史记录)'}
                                              currentChatId === targetGroupId && currentChatType === 'group';
 
                 if (isLookingAtThisGroup) {
-                    appendMessage(content, 'received', avatarUrl, displayName, null, aiMsgId);
+                    appendMessage(content, 'received', avatarUrl, displayName, null, aiMsgId, null, responseReasoning);
                 } else {
                     if (typeof showToast === 'function') {
                         showToast(`[${group.name}] ${displayName}: 发来了一条新消息`);
@@ -930,7 +932,7 @@ ${historyText || '(暂无历史记录)'}
 
                 await saveMessageToHistory(targetGroupId, {
                     id: aiMsgId, text: content, type: 'received',
-                    senderName: msg.name, customAvatar: avatarUrl
+                    senderName: msg.name, customAvatar: avatarUrl, reasoning: responseReasoning
                 });
 
                 if (groupsData[targetGroupId]) {
@@ -1973,7 +1975,7 @@ window.closeGroupVideoCall = async function () {
    重写 appendMessage 以支持群聊特殊卡片
    ========================================= */
 const _origAppendMessage = window.appendMessage;
-window.appendMessage = function (text, type, customAvatar, senderName, translation, msgId, timestamp) {
+window.appendMessage = function (text, type, customAvatar, senderName, translation, msgId, timestamp, reasoning) {
     // 检查红包 TAG
     if (typeof text === 'string' && text.startsWith('[RED_PACKET:')) {
         const html = renderRedPacketBubble(text);
@@ -2090,7 +2092,7 @@ window.appendMessage = function (text, type, customAvatar, senderName, translati
     }
 
     // 普通消息走原来的逻辑（传递 timestamp 参数）
-    return _origAppendMessage(text, type, customAvatar, senderName, translation, msgId, timestamp);
+    return _origAppendMessage(text, type, customAvatar, senderName, translation, msgId, timestamp, reasoning);
 };
 
 /* =========================================
@@ -3380,7 +3382,7 @@ async function renderGroupOfflineHistory(groupId) {
             }
             const role = msg.type === 'sent' ? 'user' : 'ai';
             const name = role === 'user' ? '你' : (msg.senderName || 'AI');
-            appendGroupOfflineEntry(role, msg.text, name, msg.id, msg.customAvatar);
+            appendGroupOfflineEntry(role, msg.text, name, msg.id, msg.customAvatar, msg.reasoning);
         });
     }
 
@@ -3402,7 +3404,7 @@ function _appendGroupOfflineSystemEntry(text) {
 }
 
 /* ─── 添加一条群聊线下条目（带头像，可修改/删除/重试） ─── */
-function appendGroupOfflineEntry(role, text, name, msgId, avatarUrl) {
+function appendGroupOfflineEntry(role, text, name, msgId, avatarUrl, reasoning = null) {
     const container = document.getElementById('offline-log-container');
     if (!container) return;
 
@@ -3463,6 +3465,11 @@ function appendGroupOfflineEntry(role, text, name, msgId, avatarUrl) {
             <div class="oe-name">你</div>
             <div class="oe-text">${formattedText}</div>
             ${actionsHtml}`;
+    }
+
+    if (role === 'ai') {
+        const reasoningDetails = createReasoningDetails(reasoning);
+        if (reasoningDetails) div.insertBefore(reasoningDetails, div.querySelector('.oe-text'));
     }
 
     const dmArea = container.querySelector('.offline-danmaku-area');
@@ -3746,12 +3753,11 @@ ${userInstruction ? `\n[System: User Instruction - ${userInstruction.trim()}]\n`
                 'Content-Type': 'application/json',
                 'Authorization': `Bearer ${settings.apiKey}`
             },
-            body: JSON.stringify({
+            body: JSON.stringify(Object.assign({
                 model: settings.model,
                 messages: finalMessages,
-                temperature: parseFloat(settings.temperature || 0.9),
                 max_tokens: Math.max(maxLen * 4, 1200)
-            }),
+            }, getGenerationPayloadParams(settings, getActiveGenerationPreset()))),
             signal: (typeof currentAiController !== 'undefined' && currentAiController)
                 ? currentAiController.signal : undefined
         });
@@ -3769,7 +3775,10 @@ ${userInstruction ? `\n[System: User Instruction - ${userInstruction.trim()}]\n`
         try { data = await response.json(); }
         catch (e) { throw new Error(`响应不是 JSON\n\n${resText}`); }
 
-        let rawReply = (data?.choices?.[0]?.message?.content || '').trim();
+        const responseMessage = data?.choices?.[0]?.message || {};
+        const parsedResponse = splitAIResponseReasoning(responseMessage.content, responseMessage);
+        let rawReply = parsedResponse.content;
+        const responseReasoning = parsedResponse.reasoning;
         if (!rawReply) {
             if (typeof showAiErrorModal === 'function')
                 showAiErrorModal('群聊线下生成空回', 'choices[0].message.content 为空');
@@ -3823,7 +3832,7 @@ ${userInstruction ? `\n[System: User Instruction - ${userInstruction.trim()}]\n`
                                      currentChatId === targetGroupId && currentChatType === 'group';
             
             if (isLookingOffline()) {
-                appendGroupOfflineEntry('ai', msg.content, msg.name, aiMsgId, avatarUrl);
+                appendGroupOfflineEntry('ai', msg.content, msg.name, aiMsgId, avatarUrl, responseReasoning);
             } else {
                 if (typeof showToast === 'function') {
                     showToast(`[${group.name}] ${msg.name} (线下): 有新动作`);
@@ -3838,7 +3847,7 @@ ${userInstruction ? `\n[System: User Instruction - ${userInstruction.trim()}]\n`
             
             await saveMessageToHistory(targetGroupId, {
                 id: aiMsgId, text: msg.content, type: 'received',
-                senderName: msg.name, customAvatar: avatarUrl, isOffline: true
+                senderName: msg.name, customAvatar: avatarUrl, isOffline: true, reasoning: responseReasoning
             });
 
             // 更新群列表预览

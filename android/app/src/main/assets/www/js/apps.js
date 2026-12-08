@@ -461,8 +461,8 @@ document.addEventListener('DOMContentLoaded', async () => {
 
 
     initializeGreetingTypewriter();
-    initSettingsAndPresets(); 
-    initOfflineSystem(); // 启动预设系统
+    initSettingsAndPresets();
+    initOfflineSystem().then(() => loadGenerationPresetsToUI()); // 启动预设系统，并刷新生成预设选择器
     initThemeSettings(); // 初始化主题
     
 
@@ -1205,6 +1205,7 @@ function initSettingsAndPresets() {
     loadPresetsToUI();
     loadVoicePresetsToUI();
     loadImagegenPresetsToUI();
+    loadGenerationPresetsToUI();
 }
 // [新增] 初始化线下模式系统（读取预设和配置）
 async function initOfflineSystem() {
@@ -1279,7 +1280,8 @@ function saveAllSettings() {
         model: document.getElementById('model-select').value,
         voiceModel: document.getElementById('voice-model-select') ? document.getElementById('voice-model-select').value : '',
         temperature: document.getElementById('temperature-slider').value,
-        enableMetaDelete: document.getElementById('enable-meta-delete-toggle') ? document.getElementById('enable-meta-delete-toggle').checked : false
+        enableMetaDelete: document.getElementById('enable-meta-delete-toggle') ? document.getElementById('enable-meta-delete-toggle').checked : false,
+        activePresetId: document.getElementById('generation-preset-select') ? document.getElementById('generation-preset-select').value : ''
     };
     localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
     // 同时保存图像生成设置
@@ -1342,6 +1344,266 @@ function applySelectedPreset(e) {
         }, 50);
     }
 }
+
+function applyPresetMacros(text, charName, userName) {
+    return String(text || '')
+        .replace(/{{char}}/gi, charName || '{{char}}')
+        .replace(/{{user}}/gi, userName || '{{user}}');
+}
+
+function splitAIResponseReasoning(content, responseMessage) {
+    const reasoningParts = [];
+    const nativeReasoning = responseMessage && (responseMessage.reasoning_content ?? responseMessage.reasoning);
+    if (typeof nativeReasoning === 'string' && nativeReasoning.trim()) reasoningParts.push(nativeReasoning.trim());
+
+    let cleanContent = String(content ?? '');
+    cleanContent = cleanContent.replace(/<think\b[^>]*>([\s\S]*?)(?:<\/think\s*>|$)/gi, (_, reasoning) => {
+        if (reasoning.trim()) reasoningParts.push(reasoning.trim());
+        return '';
+    });
+    return {
+        content: cleanContent.trim(),
+        reasoning: [...new Set(reasoningParts)].join('\n\n').trim()
+    };
+}
+
+function createReasoningDetails(reasoning) {
+    const text = String(reasoning || '').trim();
+    if (!text) return null;
+    const details = document.createElement('details');
+    details.className = 'message-reasoning';
+    details.dataset.reasoning = text;
+
+    const summary = document.createElement('summary');
+    summary.innerHTML = '<span class="message-reasoning-label"><i class="fas fa-lightbulb"></i> 思考过程</span><i class="fas fa-chevron-down message-reasoning-chevron"></i>';
+    const preview = document.createElement('span');
+    preview.className = 'message-reasoning-preview';
+    preview.textContent = text.replace(/\s+/g, ' ');
+    summary.insertBefore(preview, summary.lastElementChild);
+
+    const body = document.createElement('div');
+    body.className = 'message-reasoning-content';
+    body.textContent = text;
+    details.append(summary, body);
+    return details;
+}
+
+window.splitAIResponseReasoning = splitAIResponseReasoning;
+window.createReasoningDetails = createReasoningDetails;
+
+function applyPresetRegexScripts(text, scripts) {
+    let result = String(text || '');
+    if (!Array.isArray(scripts)) return result;
+
+    for (const script of scripts) {
+        if (!script || !script.regex) continue;
+        try {
+            const flags = typeof script.flags === 'string' && script.flags ? script.flags : 'g';
+            const regex = new RegExp(script.regex, flags);
+            if (regex.global || regex.sticky) regex.lastIndex = 0;
+            let replacement = String(script.replace ?? '')
+                .replace(/\{\{match\}\}/gi, () => '$&')
+                .replace(/\$0/g, () => '$&');
+            result = result.replace(regex, replacement);
+        } catch (_) {
+            // 单条坏正则跳过，避免整次聊天失败
+        }
+    }
+    return result;
+}
+
+// 内置块 id 的别名表：预设条目与 Marker 可命中同一个内置块
+const PROMPT_BLOCK_ALIASES = {
+    character_core: ['character_core', 'chardescription', 'charpersonality', 'character_description', 'character_personality'],
+    relation_anchor: ['relation_anchor', 'scenario', 'personadescription', 'world_info_before', 'worldinfobefore'],
+    output_format: ['output_format', 'chat_output_format'],
+    critical_reminder: ['critical_reminder', 'critical_anchor', 'post_history_anchor'],
+    history: ['history', 'chat_history', 'chathistory', 'message_history'],
+    jailbreak: ['jailbreak', 'post_history_instructions', 'post_history'],
+    worldbook_after_char: ['worldbook_after_char', 'world_info_after', 'worldinfoafter']
+};
+function promptBlockIdMatches(identifier, blockId) {
+    const id = String(identifier || '').toLowerCase();
+    if (!id) return false;
+    if (id === String(blockId).toLowerCase()) return true;
+    const aliases = PROMPT_BLOCK_ALIASES[blockId] || [];
+    return aliases.some(a => a.toLowerCase() === id);
+}
+
+function findPresetBlockOverride(preset, blockId, scripts, charName, userName) {
+    if (!preset || !Array.isArray(preset.prompts)) return null;
+    const hit = preset.prompts.find(p => p && !p.marker && p.enabled !== false && p.content && promptBlockIdMatches(p.identifier, blockId));
+    if (!hit) return null;
+    return applyPresetMacros(applyPresetRegexScripts(String(hit.content), scripts), charName, userName);
+}
+
+function getPresetOrderIdentifiers(preset) {
+    if (!preset || !Array.isArray(preset.prompt_order)) return null;
+    const globalOrder = preset.prompt_order.find(o => o && (o.character_id === 100000 || o.character_id === 100001)) || preset.prompt_order[0];
+    if (!globalOrder || !Array.isArray(globalOrder.order)) return null;
+    return globalOrder.order.map(item => String((item && item.identifier) || '')).filter(Boolean);
+}
+
+function getOrderedPresetPrompts(preset) {
+    const prompts = preset && Array.isArray(preset.prompts) ? preset.prompts : [];
+    const order = getPresetOrderIdentifiers(preset);
+    if (!order || !order.length) return prompts.slice();
+    const rank = new Map();
+    order.forEach((identifier, index) => {
+        const key = identifier.toLowerCase();
+        if (!rank.has(key)) rank.set(key, index);
+    });
+    return prompts
+        .map((item, index) => ({ item, index }))
+        .sort((a, b) => {
+            const aRank = rank.get(String(a.item?.identifier || '').toLowerCase());
+            const bRank = rank.get(String(b.item?.identifier || '').toLowerCase());
+            return (aRank ?? order.length + a.index) - (bRank ?? order.length + b.index);
+        })
+        .map(entry => entry.item);
+}
+
+function syncPresetGlobalPromptOrder(preset, prompts) {
+    const source = preset && Array.isArray(preset.prompt_order) ? preset.prompt_order : [];
+    const promptOrder = source.map(group => ({
+        ...group,
+        order: Array.isArray(group.order) ? group.order.map(item => ({ ...item })) : []
+    }));
+    let globalOrder = promptOrder.find(group => group && (group.character_id === 100000 || group.character_id === 100001));
+    if (!globalOrder) {
+        globalOrder = { character_id: 100001, order: [] };
+        promptOrder.unshift(globalOrder);
+    }
+
+    const previousByIdentifier = new Map();
+    (globalOrder.order || []).forEach(item => {
+        const key = String(item?.identifier || '').toLowerCase();
+        if (!key) return;
+        if (!previousByIdentifier.has(key)) previousByIdentifier.set(key, []);
+        previousByIdentifier.get(key).push(item);
+    });
+
+    globalOrder.order = prompts.map(prompt => {
+        const identifier = String(prompt.identifier || '');
+        const queue = previousByIdentifier.get(identifier.toLowerCase());
+        const previous = queue && queue.length ? queue.shift() : null;
+        return { ...(previous || {}), identifier, enabled: prompt.enabled !== false };
+    });
+    return promptOrder;
+}
+
+function loadGenerationPresetsToUI() {
+    const select = document.getElementById('generation-preset-select');
+    if (!select) return;
+    let settings = {};
+    try { settings = JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}'); } catch (_) {}
+    select.innerHTML = '<option value="">── 不使用生成预设 ──</option>';
+    (Array.isArray(tavernPresets) ? tavernPresets : []).forEach(preset => {
+        const opt = document.createElement('option');
+        opt.value = preset.id;
+        opt.textContent = preset.name || '未命名预设';
+        select.appendChild(opt);
+    });
+    select.value = settings.activePresetId || '';
+}
+
+function getActiveGenerationPreset() {
+    try {
+        const settings = JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}');
+        const id = settings.activePresetId;
+        if (!id || !Array.isArray(tavernPresets)) return null;
+        return tavernPresets.find(preset => preset.id === id) || null;
+    } catch (_) {
+        return null;
+    }
+}
+
+function getEnabledPresetPromptText(preset) {
+    if (!preset) return '';
+    if (Array.isArray(preset.prompts) && preset.prompts.length) {
+        return preset.prompts
+            .filter(item => item && item.enabled !== false && !item.marker && item.content)
+            .map(item => item.content)
+            .join('\n\n');
+    }
+    return preset.systemPrompt || '';
+}
+
+function classifyPresetPromptSlot(item) {
+    const identifier = String(item && item.identifier || '').toLowerCase();
+    const position = Number(item && item.injection_position);
+
+    if (identifier === 'chathistory' || identifier === 'history') return 'skip';
+    if (position === 1) return 'depth';
+    if (identifier === 'jailbreak' || position === 7) return 'jailbreak';
+    if (['main', 'top', 'before_char', 'worldinfobefore'].includes(identifier) || position === 0 || position === 6) return 'top';
+    if (['after_char', 'after_history', 'afterhistory', 'worldinfoafter', 'dialogueexamples'].includes(identifier) || position === 2 || position === 3 || position === 5) return 'afterHistory';
+    return 'afterChar';
+}
+
+function getActivePresetPromptSlots(preset, scripts) {
+    const grouped = { top: [], afterChar: [], afterHistory: [], jailbreak: [] };
+    if (!preset || !Array.isArray(preset.prompts)) {
+        return { top: '', afterChar: '', afterHistory: '', jailbreak: '' };
+    }
+
+    const enabled = getOrderedPresetPrompts(preset)
+        .filter(item => item && item.enabled !== false && !item.marker && item.content);
+
+    for (const item of enabled) {
+        const slot = classifyPresetPromptSlot(item);
+        if (slot !== 'skip' && grouped[slot]) grouped[slot].push(String(item.content));
+    }
+
+    const joinAndProcess = arr => applyPresetRegexScripts(arr.filter(Boolean).join('\n\n'), scripts);
+    return {
+        top: joinAndProcess(grouped.top),
+        afterChar: joinAndProcess(grouped.afterChar),
+        afterHistory: joinAndProcess(grouped.afterHistory),
+        jailbreak: joinAndProcess(grouped.jailbreak)
+    };
+}
+
+function getGenerationPayloadParams(settings, preset) {
+    const params = { temperature: parseFloat((settings && settings.temperature) || 0.7) };
+    const src = preset && preset.generationParams ? preset.generationParams : {};
+    const addNumber = (key, value) => {
+        const num = Number(value);
+        if (Number.isFinite(num)) params[key] = num;
+    };
+    addNumber('temperature', src.temperature ?? (settings && settings.temperature) ?? 0.7);
+    addNumber('top_p', src.top_p);
+    addNumber('top_k', src.top_k);
+    addNumber('min_p', src.min_p);
+    addNumber('top_a', src.top_a);
+    addNumber('frequency_penalty', src.frequency_penalty);
+    addNumber('presence_penalty', src.presence_penalty);
+    addNumber('repetition_penalty', src.repetition_penalty);
+    addNumber('max_tokens', src.max_tokens);
+    return params;
+}
+
+window.saveActiveGenerationPreset = function() {
+    const select = document.getElementById('generation-preset-select');
+    const id = select ? select.value : '';
+    let settings = {};
+    try { settings = JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}'); } catch (_) {}
+    settings.activePresetId = id || '';
+    localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
+    if (typeof showToast === 'function') showToast(id ? '已启用生成预设' : '已取消生成预设');
+};
+
+window.clearActiveGenerationPreset = function() {
+    const select = document.getElementById('generation-preset-select');
+    if (select) select.value = '';
+    window.saveActiveGenerationPreset();
+};
+
+window.getActiveGenerationPreset = getActiveGenerationPreset;
+window.getEnabledPresetPromptText = getEnabledPresetPromptText;
+window.getActivePresetPromptSlots = getActivePresetPromptSlots;
+window.getGenerationPayloadParams = getGenerationPayloadParams;
+window.applyPresetRegexScripts = applyPresetRegexScripts;
 
 /* =========================================
    Settings Panel · Section Collapse Toggle
@@ -2009,7 +2271,7 @@ window.openChatDetail = async function(name) {
             }
             
             // 【核心修复】必须传入 msg.id 才能保证与数据库挂钩，同时传入 msg.timestamp 让时间气泡显示正确时间
-            appendMessage(msg.text, msg.type, displayAvatar, msg.senderName, msg.translation, msg.id, msg.timestamp);
+            appendMessage(msg.text, msg.type, displayAvatar, msg.senderName, msg.translation, msg.id, msg.timestamp, msg.reasoning);
         });
 
         // 还原 appendChild
@@ -2379,7 +2641,9 @@ async function sendMessageToAI(userMessage) {
     }
 
     const settings = JSON.parse(settingsJSON);
-    
+    const activePreset = getActiveGenerationPreset();
+    const activePresetScripts = activePreset && Array.isArray(activePreset.regexScripts) ? activePreset.regexScripts : [];
+
     // 显示 loading 动画
     const loadingId = 'loading-' + Date.now();
     const loadingBubble = document.createElement('div');
@@ -2389,7 +2653,11 @@ async function sendMessageToAI(userMessage) {
     chatMessages.appendChild(loadingBubble);
     chatMessages.scrollTop = chatMessages.scrollHeight;
 
-    let systemPrompt = "";
+    const myPromptBlocks = [];
+    const addPromptBlock = (id, content) => {
+        const text = String(content || '').trim();
+        if (text) myPromptBlocks.push({ id, content: text });
+    };
     let f = friendsData[targetChatId] || {};
     let chatSettings = f.chatSettings || {}; 
 
@@ -2457,7 +2725,7 @@ if (targetChatType !== 'group') {
         const _gMin = Math.max(1, parseInt(gSet.replyMin) || 1);
         const _gMax = Math.max(_gMin, parseInt(gSet.replyMax) || 5);
 
-        systemPrompt = `
+        addPromptBlock('group_main', `
         你负责扮演这个群里除用户以外的所有角色，自然地推动群聊对话。
 
         [群成员设定]
@@ -2469,7 +2737,7 @@ if (targetChatType !== 'group') {
         - 你本次必须生成 ${_gMin} 到 ${_gMax} 条消息。不要一次性发一大段话。
         【禁止】以任何形式替用户发言。
         输出格式：每行一条，角色名: 消息内容
-        `;
+        `);
     } else {
         // ------ 单聊逻辑 (结构化多部分提示词模板) ------
         const currentAffection = Number(f.affection || 0);
@@ -2504,12 +2772,13 @@ if (targetChatType !== 'group') {
   - 当前基准时间: ${_timeStr} (请根据我们各自的现实映射地区，推算此时对应的地方时差与大致天气、昼夜状态，并在对话和状态中自然体现出来，允许自由切换使用货币)`;
         }
 
-          systemPrompt = `
+        addPromptBlock('character_core', `
 ### **【第一部分：角色核心设定】**
 你现在将扮演一个名为“**${charName}**”的角色。
-- **核心人设**: 
+- **核心人设**:
 ${parseMacros(f.persona || '小王')}
-
+`);
+        addPromptBlock('relation_anchor', `
 ### **【第二部分：世界观与关系锚点】**
 ${wbData.before_char ? `- **世界观背景**: ${parseMacros(wbData.before_char)}\n` : ''}
 ${(() => { const me = personasMeta[currentPersonaId]; return (me && me.persona) ? `- **关于我（聊天对象）的档案**: ${me.persona}\n` : ''; })()}
@@ -2519,20 +2788,22 @@ ${envContext}
 - **情侣空间**: ${f.lovespaceEnabled ? '已开启' : '未开启'}
 - **可用表情包列表**: [${stickerListStr}]
 - 你的钱包余额: 8888 金币
-`;
+`);
 
         if (f.summaries && f.summaries.length > 0) {
             const coreSummaries = f.summaries.filter(s => s.isCondensed);
             const recentSummaries = f.summaries.filter(s => !s.isCondensed);
+            let summaryBlock = '';
             if (coreSummaries.length > 0) {
-                systemPrompt += `- **核心大纲**: ${coreSummaries.map(s => s.text).join(' | ')}\n`;
+                summaryBlock += `- **核心大纲**: ${coreSummaries.map(s => s.text).join(' | ')}\n`;
             }
             if (recentSummaries.length > 0) {
-                systemPrompt += `- **近期进展**: ${recentSummaries.map(s => s.text).join(' | ')}\n`;
+                summaryBlock += `- **近期进展**: ${recentSummaries.map(s => s.text).join(' | ')}\n`;
             }
+            addPromptBlock('summaries', summaryBlock);
         }
         if (f.relationshipLog && f.relationshipLog.length > 0) {
-            systemPrompt += `- **关系里程碑**: ${f.relationshipLog.map(r => r.text).join(' | ')}\n`;
+            addPromptBlock('relationship_log', `- **关系里程碑**: ${f.relationshipLog.map(r => r.text).join(' | ')}\n`);
         }
 
           // 【关键】：把格式约束剥离出来，存入临时变量，稍后放在聊天记录的最后面
@@ -2597,7 +2868,7 @@ if (isTranslationEnabled === true) {
                 const _awareness = JSON.parse(localStorage.getItem('tr_pin_awareness') || '{}');
                 if (_awareness[currentChatId]) { _pin = _awareness[currentChatId].pin; _hint = _awareness[currentChatId].hint; }
             }
-            if (_pin) systemPrompt += `\n[PRIVATE KNOWLEDGE] Your phone unlock PIN is: ${_pin}. Hint: ${_hint || 'secret'}. Do NOT reveal it unless asked.`;
+            if (_pin) addPromptBlock('phone_pin_awareness', `[PRIVATE KNOWLEDGE] Your phone unlock PIN is: ${_pin}. Hint: ${_hint || 'secret'}. Do NOT reveal it unless asked.`);
         } catch (e) {}
     }
 
@@ -2609,7 +2880,7 @@ if (isTranslationEnabled === true) {
         try {
             const _pendingTamper = JSON.parse(localStorage.getItem('tr_pending_context') || '[]');
             if (_pendingTamper.length > 0) {
-                systemPrompt += `\n[⚠️ PHONE MISCHIEF ALERT]\n你刚拿回手机，发现用户刚才偷看了你的手机，做了以下事情：\n${_pendingTamper.join('\n')}\n请在下一条回复中对此做出自然反应。`;
+                addPromptBlock('phone_mischief_alert', `[⚠️ PHONE MISCHIEF ALERT]\n你刚拿回手机，发现用户刚才偷看了你的手机，做了以下事情：\n${_pendingTamper.join('\n')}\n请在下一条回复中对此做出自然反应。`);
                 localStorage.removeItem('tr_pending_context');
             }
         } catch (e) {}
@@ -2652,16 +2923,16 @@ if (isTranslationEnabled === true) {
     // === [一起听] & 记忆引擎 ===
     if (typeof getMusicContext === 'function') {
         const musicCtx = getMusicContext();
-        if (musicCtx) systemPrompt += musicCtx;
+        if (musicCtx) addPromptBlock('music_context', musicCtx);
     }
     if (targetChatType === 'single') {
         if (typeof buildSituationalAwareness === 'function') {
             const _sa = buildSituationalAwareness(chatSettings);
-            if (_sa) systemPrompt += `\n[SITUATIONAL AWARENESS]:\n${_sa}`;
+            if (_sa) addPromptBlock('situational_awareness', `[SITUATIONAL AWARENESS]:\n${_sa}`);
         }
         if (typeof buildLinkedMemoryContext === 'function') {
             const _linkedCtx = await buildLinkedMemoryContext(chatSettings, targetChatId);
-            if (_linkedCtx) systemPrompt += _linkedCtx;
+            if (_linkedCtx) addPromptBlock('linked_memory', _linkedCtx);
         }
         if (friendsData[currentChatId]) {
             friendsData[currentChatId].chatSettings.lastChatTime = Date.now();
@@ -2680,41 +2951,143 @@ if (isTranslationEnabled === true) {
         } catch (e) {}
         return '';
     })();
+    if (_trPending) addPromptBlock('pending_actions', _trPending);
 
-    let finalMessages = [{ role: "system", content: systemPrompt + _trPending }, ...contextMessages];
-    
-    // 注入 WorldBook after_char
-    if (targetChatType === 'single' && typeof wbData !== 'undefined' && wbData.after_char) {
-        finalMessages.push({ role: "system", content: parseMacros(wbData.after_char) });
+    const activePresetUserName = targetChatType === 'single'
+        ? ((typeof personasMeta !== 'undefined' && currentPersonaId && personasMeta[currentPersonaId]) ? personasMeta[currentPersonaId].name : 'User')
+        : 'User';
+    const makeSysMsg = content => ({ role: 'system', content: applyPresetMacros(content, charName, activePresetUserName) });
+
+    // 有序块组装器：预设 prompt_order 驱动顺序，未列出的内置块按默认顺序保留
+    const blockMap = new Map();
+    const defaultOrder = [];
+    const blockSlot = new Map();
+    const registerBlock = (id, messages, slot) => {
+        const msgs = (Array.isArray(messages) ? messages : [messages]).filter(m => {
+            if (!m) return false;
+            if (typeof m.content === 'string') return m.content.trim().length > 0;
+            return true;
+        });
+        if (!msgs.length) return false;
+        if (!blockMap.has(id)) { blockMap.set(id, []); defaultOrder.push(id); blockSlot.set(id, slot || 'builtin'); }
+        blockMap.get(id).push(...msgs);
+        return true;
+    };
+
+    // 预设条目保留 role；Marker 只占位，不发送其内容
+    const presetEntryById = new Map();
+    const presetDepthItems = [];
+    if (activePreset && Array.isArray(activePreset.prompts)) {
+        const enabled = getOrderedPresetPrompts(activePreset)
+            .filter(p => p && p.enabled !== false && (p.content || p.marker));
+        for (const p of enabled) {
+            const slot = classifyPresetPromptSlot(p);
+            if (slot === 'skip' || p.marker === true) continue;
+            const ident = String(p.identifier || '').toLowerCase();
+            if (targetChatType === 'single' && (promptBlockIdMatches(ident, 'output_format') || promptBlockIdMatches(ident, 'critical_reminder'))) {
+                continue;
+            }
+            const content = applyPresetMacros(applyPresetRegexScripts(String(p.content || ''), activePresetScripts), charName, activePresetUserName);
+            if (!content.trim()) continue;
+            const role = ['system', 'user', 'assistant'].includes(p.role) ? p.role : 'system';
+            if (slot === 'depth') {
+                const configuredDepth = Number(p.injection_depth);
+                presetDepthItems.push({ depth: Number.isFinite(configuredDepth) ? Math.max(0, configuredDepth) : 4, role, content });
+                continue;
+            }
+            const blockId = `preset:${ident || 'unnamed'}`;
+            if (registerBlock(blockId, { role, content }, slot)) {
+                if (ident && !presetEntryById.has(ident)) presetEntryById.set(ident, blockId);
+            }
+        }
     }
-    // 【最关键的一步】：把“要求分段发微信、把动作放进innerVoice、输出JSON”的指令发给AI！
-    if (targetChatType === 'single' && window._tempFormatPrompt) {
-        finalMessages.push({ role: "system", content: window._tempFormatPrompt });
-        
-        // 👇【保命补丁】强行把 AI 的注意力从 JSON 格式拉回到“角色扮演”上！模拟酒馆的 Post-History 锚点
+    if (activePreset && activePreset.jailbreak) {
+        registerBlock('preset:jailbreak_field', makeSysMsg(applyPresetRegexScripts(activePreset.jailbreak, activePresetScripts)), 'jailbreak');
+    }
+
+    for (const b of myPromptBlocks) registerBlock(b.id, { role: 'system', content: b.content }, 'builtin');
+
+    if (targetChatType === 'single') {
         const charNameFallback = f.realName || '助手';
-        finalMessages.push({ 
-            role: "system", 
-            content: `[CRITICAL REMINDER] Format is important, but YOUR PERSONA IS THE ABSOLUTE PRIORITY. You MUST STRICTLY stay in character as ${charNameFallback}. Maintain your exact personality, tone, vocabulary, and worldview in the "chatResponse" array. Do NOT break character just to sound like a normal modern chatter.` 
-        });
+        const defaultCritical = `[CRITICAL REMINDER] Format is important, but YOUR PERSONA IS THE ABSOLUTE PRIORITY. You MUST STRICTLY stay in character as ${charNameFallback}. Maintain your exact personality, tone, vocabulary, and worldview in the "chatResponse" array. Do NOT break character just to sound like a normal modern chatter.`;
+        const fmtOverride = findPresetBlockOverride(activePreset, 'output_format', activePresetScripts, charName, activePresetUserName);
+        const critOverride = findPresetBlockOverride(activePreset, 'critical_reminder', activePresetScripts, charName, activePresetUserName);
+        if (window._tempFormatPrompt) registerBlock('output_format', { role: 'system', content: fmtOverride || window._tempFormatPrompt }, 'afterHistory');
+        registerBlock('critical_reminder', { role: 'system', content: critOverride || defaultCritical }, 'afterHistory');
     }
 
+    if (contextMessages.length) registerBlock('history', contextMessages, 'anchor');
+    if (targetChatType === 'single' && typeof wbData !== 'undefined' && wbData.after_char) {
+        registerBlock('worldbook_after_char', { role: 'system', content: applyPresetMacros(wbData.after_char, charName, activePresetUserName) }, 'anchor');
+    }
     if (userMessage && userMessage.trim() !== '') {
-        finalMessages.push({ role: "user", content: userMessage });
+        registerBlock('__user__', { role: 'user', content: userMessage }, 'user');
     }
 
-  // 处理深度插入 (Depth)
-    if (targetChatType === 'single' && typeof wbData !== 'undefined' && wbData.depth_items && wbData.depth_items.length > 0) {
-        // 按深度从大到小排序（从前往后插）
-        wbData.depth_items.sort((a, b) => b.depth - a.depth);
+    const isJailbreakId = id => blockSlot.get(id) === 'jailbreak';
+    const defaultSequence = [];
+    defaultSequence.push(...defaultOrder.filter(id => blockSlot.get(id) === 'top'));
+    defaultSequence.push(...defaultOrder.filter(id => blockSlot.get(id) === 'builtin'));
+    defaultSequence.push(...defaultOrder.filter(id => blockSlot.get(id) === 'afterChar'));
+    defaultSequence.push('history');
+    defaultSequence.push('worldbook_after_char');
+    defaultSequence.push(...defaultOrder.filter(id => blockSlot.get(id) === 'afterHistory'));
+    defaultSequence.push(...defaultOrder.filter(isJailbreakId));
+
+    const presetOrderIds = getPresetOrderIdentifiers(activePreset);
+    const resolveBlockId = ident => {
+        const low = String(ident || '').toLowerCase();
+        if (!low) return null;
+        if (presetEntryById.has(low)) return presetEntryById.get(low);
+        if (low === 'preset:jailbreak_field') return 'preset:jailbreak_field';
+        for (const anchor of ['character_core', 'relation_anchor', 'history', 'worldbook_after_char', 'output_format', 'critical_reminder', 'jailbreak']) {
+            if (promptBlockIdMatches(low, anchor)) return anchor === 'jailbreak' ? 'preset:jailbreak_field' : anchor;
+        }
+        if (blockMap.has(low)) return low;
+        return null;
+    };
+    let orderedIds = [];
+    if (presetOrderIds && presetOrderIds.length) {
+        const seen = new Set();
+        for (const ident of presetOrderIds) {
+            const bid = resolveBlockId(ident);
+            if (bid && blockMap.has(bid) && !seen.has(bid)) { seen.add(bid); orderedIds.push(bid); }
+        }
+        for (const id of defaultSequence) {
+            if (blockMap.has(id) && !seen.has(id)) { seen.add(id); orderedIds.push(id); }
+        }
+    } else {
+        orderedIds = defaultSequence.filter(id => blockMap.has(id));
+    }
+    const preUserOrder = orderedIds.filter(id => id !== '__user__' && !isJailbreakId(id));
+    const jailbreakOrder = orderedIds.filter(isJailbreakId);
+
+    let finalMessages = [];
+    for (const id of preUserOrder) finalMessages.push(...(blockMap.get(id) || []));
+    if (blockMap.has('__user__')) finalMessages.push(...blockMap.get('__user__'));
+
+    const depthItems = presetDepthItems.slice();
+    if (targetChatType === 'single' && typeof wbData !== 'undefined' && Array.isArray(wbData.depth_items)) {
         wbData.depth_items.forEach(item => {
-            const depth = parseInt(item.depth) || 2;
-            const insertIndex = Math.max(0, finalMessages.length - depth);
-            finalMessages.splice(insertIndex, 0, { role: "system", content: parseMacros(item.content) });
+            depthItems.push({ depth: Math.max(0, parseInt(item.depth) || 0), role: 'system', content: applyPresetMacros(item.content, charName, activePresetUserName) });
         });
     }
+    depthItems
+        .map((item, index) => ({ item, index }))
+        .sort((a, b) => (b.item.depth - a.item.depth) || (a.index - b.index))
+        .forEach(({ item }) => {
+            if (!String(item.content || '').trim()) return;
+            const insertIndex = Math.max(0, finalMessages.length - item.depth);
+            finalMessages.splice(insertIndex, 0, { role: item.role || 'system', content: item.content });
+        });
 
+    for (const id of jailbreakOrder) finalMessages.push(...(blockMap.get(id) || []));
 
+    window._lastPromptBlocks = [
+        ...preUserOrder.map(id => ({ id, slot: blockSlot.get(id) || 'builtin' })),
+        ...(blockMap.has('__user__') ? [{ id: '__user__', slot: 'user' }] : []),
+        ...jailbreakOrder.map(id => ({ id, slot: 'jailbreak' }))
+    ];
 
     // 处理视觉解析 (IMAGE_CONTENT)
     finalMessages = finalMessages.map(msg => {
@@ -2740,11 +3113,10 @@ if (isTranslationEnabled === true) {
         return msg;
     });
 
-    const payload = { 
-        model: settings.model, 
-        messages: finalMessages, 
-        temperature: parseFloat(settings.temperature || 0.7) 
-    };
+    const payload = Object.assign({
+        model: settings.model,
+        messages: finalMessages
+    }, getGenerationPayloadParams(settings, activePreset));
 
     let baseUrl = (settings.endpoint || '').replace(/\/$/, '');
     const apiUrl = baseUrl.endsWith('/v1') ? `${baseUrl}/chat/completions` : `${baseUrl}/v1/chat/completions`;
@@ -2761,7 +3133,10 @@ if (isTranslationEnabled === true) {
 
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
         const data = await response.json();
-        let aiReply = (data?.choices?.[0]?.message?.content ?? '').trim();
+        const responseMessage = data?.choices?.[0]?.message || {};
+        const parsedResponse = splitAIResponseReasoning(responseMessage.content, responseMessage);
+        let aiReply = parsedResponse.content;
+        const responseReasoning = parsedResponse.reasoning;
 
         if (!aiReply) {
             showAiErrorModal('线上生成空回', '返回数据为空。');
@@ -2771,6 +3146,8 @@ if (isTranslationEnabled === true) {
         if (typeof checkForVideoCallRequest === 'function') {
             aiReply = checkForVideoCallRequest(aiReply, currentChatId);
         }
+
+        aiReply = applyPresetRegexScripts(aiReply, activePresetScripts);
 
         // === 处理返回结果 ===
         if (targetChatType === 'group') {
@@ -2786,12 +3163,17 @@ if (isTranslationEnabled === true) {
                     avatarUrl = `https://api.dicebear.com/7.x/avataaars/svg?seed=${name}`;
                 }
                 const isLooking = document.getElementById('chatLayer')?.classList.contains('show') && currentChatId === targetChatId && currentChatType === 'group';
+                const groupMsgId = 'msg_grp_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7);
                 if (isLooking) {
-                    appendMessage(content, 'received', avatarUrl, name);
+                    appendMessage(content, 'received', avatarUrl, name, null, groupMsgId, null, responseReasoning);
                 } else {
                     const dockDot = document.getElementById('dock-dot');
                     if (dockDot) dockDot.style.display = 'block';
                 }
+                saveMessageToHistory(targetChatId, {
+                    id: groupMsgId, text: content, type: 'received', senderName: name,
+                    customAvatar: avatarUrl, reasoning: responseReasoning
+                });
             });
         } else {
                       // ------ 单聊结果解析 (Tag标签+纯文本 引擎) ------
@@ -3022,7 +3404,7 @@ if (isTranslationEnabled === true) {
                         textToSave = `[表情:${stickerName}]`;
                         textToRender = textToSave;
                         if (!textToRender.trim() && !transText) { _saveAndNotify(); return; }
-                        if (isLookingAtThisChat) appendMessage(textToRender, 'received', avatarUrl, fName, transText, aiMsgId);
+                        if (isLookingAtThisChat) appendMessage(textToRender, 'received', avatarUrl, fName, transText, aiMsgId, null, responseReasoning);
                         _saveAndNotify(); return;
                     }
 
@@ -3031,7 +3413,7 @@ if (isTranslationEnabled === true) {
                         textToSave = `[VOICE]${voiceText}`;
                         textToRender = textToSave;
                         if (!textToRender.trim() && !transText) { _saveAndNotify(); return; }
-                        if (isLookingAtThisChat) appendMessage(textToRender, 'received', avatarUrl, fName, transText, aiMsgId);
+                        if (isLookingAtThisChat) appendMessage(textToRender, 'received', avatarUrl, fName, transText, aiMsgId, null, responseReasoning);
                         _saveAndNotify(); return;
                     }
 
@@ -3054,7 +3436,7 @@ if (isTranslationEnabled === true) {
                         textToSave = msgText;
                         textToRender = msgText;
                         if (!textToRender.trim() && !transText) { _saveAndNotify(); return; }
-                        if (isLookingAtThisChat) appendMessage(textToRender, 'received', avatarUrl, fName, transText, aiMsgId);
+                        if (isLookingAtThisChat) appendMessage(textToRender, 'received', avatarUrl, fName, transText, aiMsgId, null, responseReasoning);
                         _saveAndNotify(); return;
                     }
 
@@ -3064,7 +3446,7 @@ if (isTranslationEnabled === true) {
                         textToSave = `[INTIMATE_AI2ME:${limit}:pending:${aiMsgId}]`;
                         textToRender = textToSave;
                         if (!textToRender.trim() && !transText) { _saveAndNotify(); return; }
-                        if (isLookingAtThisChat) appendMessage(textToRender, 'received', avatarUrl, fName, transText, aiMsgId); 
+                        if (isLookingAtThisChat) appendMessage(textToRender, 'received', avatarUrl, fName, transText, aiMsgId, null, responseReasoning);
                         _saveAndNotify(); return;
                     }
 
@@ -3084,7 +3466,7 @@ if (isTranslationEnabled === true) {
                         textToRender = textToSave;
                         if (typeof window.deductBalanceForTakeout === 'function') window.deductBalanceForTakeout(price, shop);
                         if (!textToRender.trim() && !transText) { _saveAndNotify(); return; }
-                        if (isLookingAtThisChat) appendMessage(textToRender, 'received', avatarUrl, fName, transText, aiMsgId);
+                        if (isLookingAtThisChat) appendMessage(textToRender, 'received', avatarUrl, fName, transText, aiMsgId, null, responseReasoning);
                         startTakeoutDeliveryTimer(targetChatId, shop);
                         _saveAndNotify(); return;
                     }
@@ -3106,7 +3488,7 @@ if (isTranslationEnabled === true) {
                         textToSave = `[MAP_CARD:${meLoc}|${aiLoc}|${dist}||true]`;
                         textToRender = textToSave;
                         if (!textToRender.trim() && !transText) { _saveAndNotify(); return; }
-                        if (isLookingAtThisChat) appendMessage(textToRender, 'received', avatarUrl, fName, transText, aiMsgId); 
+                        if (isLookingAtThisChat) appendMessage(textToRender, 'received', avatarUrl, fName, transText, aiMsgId, null, responseReasoning);
                         _saveAndNotify(); return;
                     }
 
@@ -3142,7 +3524,7 @@ if (isTranslationEnabled === true) {
                         transText = null; // 【新增】内联表情包不需要翻译
                         textToSave = `[表情:${inlineStickerMatch[1].trim()}]`;
                         textToRender = textToSave;
-                        if (isLookingAtThisChat) appendMessage(textToRender, 'received', avatarUrl, null, transText, aiMsgId);
+                        if (isLookingAtThisChat) appendMessage(textToRender, 'received', avatarUrl, null, transText, aiMsgId, null, responseReasoning);
                         _saveAndNotify(); return;
                     }
 
@@ -3167,7 +3549,7 @@ if (isTranslationEnabled === true) {
                     textToSave = msgText;
                     textToRender = msgText;
                     // 【保留】如果是普通文本，这里的 transText 会保留并上屏
-                    if (isLookingAtThisChat) appendMessage(textToRender, 'received', avatarUrl, null, transText, aiMsgId);
+                    if (isLookingAtThisChat) appendMessage(textToRender, 'received', avatarUrl, null, transText, aiMsgId, null, responseReasoning);
 
                     _saveAndNotify();
 
@@ -3184,6 +3566,7 @@ if (isTranslationEnabled === true) {
                                 type: msgType,
                                 customAvatar: avatarUrl,
                                 translation: transText, // 存入数据库
+                                reasoning: msgType === 'received' ? responseReasoning : '',
                                 senderName: currentName
                             });
                         }
@@ -5169,7 +5552,7 @@ window.closeGalgameApp = function() {
 }
 
 
-window.appendMessage = function(text, type, customAvatar = null, senderName = null, translation = null, msgId = null, timestamp = null) {
+window.appendMessage = function(text, type, customAvatar = null, senderName = null, translation = null, msgId = null, timestamp = null, reasoning = null) {
     const chatMessages = document.getElementById('chatMessages');
     
     // 1. 生成或使用传入的唯一ID (用于撤回定位)
@@ -5180,7 +5563,8 @@ window.appendMessage = function(text, type, customAvatar = null, senderName = nu
     // 绑定数据供菜单使用
     row.setAttribute('data-msg-id', uniqueId); 
     row.setAttribute('data-msg-text', text);   
-    row.setAttribute('data-msg-sender', senderName || (type==='sent'?'ME':'AI')); 
+    row.setAttribute('data-msg-sender', senderName || (type==='sent'?'ME':'AI'));
+    if (type === 'received' && reasoning) row.dataset.reasoning = String(reasoning);
     // === 微信风格时间气泡：消息间隔 >= 5 分钟则插入时间标签 ===
     // 【修复】移到 system/PAT_NOTICE 的 early return 之前，确保所有消息类型都更新 _lastChatMsgTimestamp
     (function() {
@@ -5255,7 +5639,10 @@ window.appendMessage = function(text, type, customAvatar = null, senderName = nu
     // 3. 气泡容器 (保留原有逻辑)
     const contentWrapper = document.createElement('div');
     contentWrapper.className = 'message-content-wrapper';
- 
+    if (type === 'received') {
+        const reasoningDetails = createReasoningDetails(reasoning);
+        if (reasoningDetails) contentWrapper.appendChild(reasoningDetails);
+    }
 
     const bubble = document.createElement('div');
     bubble.className = `message-bubble ${type}`;
@@ -8355,7 +8742,7 @@ async function renderOfflineHistory(chatId) {
         if (msg.isOffline) {
             const role = msg.type === 'sent' ? 'user' : 'ai';
             const name = role === 'user' ? 'You' : (msg.senderName || friendsData[chatId].realName);
-            appendOfflineEntry(role, msg.text, name, msg.id);
+            appendOfflineEntry(role, msg.text, name, msg.id, msg.reasoning);
         }
     });
 
@@ -8364,7 +8751,7 @@ async function renderOfflineHistory(chatId) {
 
 
 // [重写版] 添加线下条目 (带修改/删除/收藏按钮)
-function appendOfflineEntry(role, text, name, msgId) {
+function appendOfflineEntry(role, text, name, msgId, reasoning = null) {
     const container = document.getElementById('offline-log-container');
     const div = document.createElement('div');
     div.className = `offline-entry ${role}`;
@@ -8400,7 +8787,11 @@ function appendOfflineEntry(role, text, name, msgId) {
         <div class="oe-text ${role==='ai'?'serif':''}">${formattedText}</div>
         ${actionsHtml}
     `;
-        
+    if (role === 'ai') {
+        const reasoningDetails = createReasoningDetails(reasoning);
+        if (reasoningDetails) div.insertBefore(reasoningDetails, div.querySelector('.oe-text'));
+    }
+
 const dmArea = container.querySelector('.offline-danmaku-area');
 if (dmArea) container.insertBefore(div, dmArea);
 else container.appendChild(div);
@@ -8609,12 +9000,11 @@ ${preset && preset.jailbreak ? `### **【附录：额外规则】**\n${parseMacr
         { role: "system", content: formatPrompt }
     ];
 
-    const payload = { 
-        model: settings.model, 
-        messages: finalMessages, 
-        temperature: parseFloat(settings.temperature || 0.8),
+    const payload = Object.assign({
+        model: settings.model,
+        messages: finalMessages,
         max_tokens: Math.max(Math.ceil(limit * 2.5) + 700, 700)
-    };
+    }, getGenerationPayloadParams(settings, preset));
 
 
     if (offlineConfig.streamingEnabled) {
@@ -8665,6 +9055,7 @@ ${preset && preset.jailbreak ? `### **【附录：额外规则】**\n${parseMacr
             const reader = response.body.getReader();
             const decoder = new TextDecoder();
             let fullReply = "";
+            let fullReasoning = "";
 
             while (true) {
                 const { value, done } = await reader.read();
@@ -8679,7 +9070,10 @@ ${preset && preset.jailbreak ? `### **【附录：额外规则】**\n${parseMacr
                     
                     try {
                         const data = JSON.parse(jsonStr);
-                        const content = data.choices[0]?.delta?.content || '';
+                        const delta = data.choices[0]?.delta || {};
+                        const content = delta.content || '';
+                        const reasoningDelta = delta.reasoning_content || delta.reasoning || '';
+                        if (reasoningDelta) fullReasoning += reasoningDelta;
                         if (content) {
                             fullReply += content;
                             if (textElement) {
@@ -8718,6 +9112,9 @@ ${preset && preset.jailbreak ? `### **【附录：额外规则】**\n${parseMacr
             if (entryDiv) entryDiv.querySelector('.oe-actions').style.display = 'flex';
 
             // 等到流式传输全部完成，统一解析 JSON 数据
+            const parsedStreamResponse = splitAIResponseReasoning(fullReply);
+            fullReply = parsedStreamResponse.content;
+            const responseReasoning = [...new Set([fullReasoning.trim(), parsedStreamResponse.reasoning].filter(Boolean))].join('\n\n');
             let cleanReply = fullReply;
             let hasStatus = false;
             let hasOptions = false;
@@ -8770,9 +9167,14 @@ ${preset && preset.jailbreak ? `### **【附录：额外规则】**\n${parseMacr
                 textElement.innerHTML = cleanReply.replace(/\*(.*?)\*/g, '<i>*$1*</i>').replace(/「(.*?)」/g, '<b>「$1」</b>').replace(/\n/g, '<br>');
             }
 
+            if (entryDiv && responseReasoning) {
+                const reasoningDetails = createReasoningDetails(responseReasoning);
+                if (reasoningDetails) entryDiv.insertBefore(reasoningDetails, textElement);
+            }
+
             await saveMessageToHistory(targetChatId, {
                 text: cleanReply, type: 'received', senderName: friend.realName,
-                customAvatar: friend.avatar, isOffline: true, id: aiMsgId
+                customAvatar: friend.avatar, isOffline: true, id: aiMsgId, reasoning: responseReasoning
             });
 
             // 触发后台静默生成弹幕和选项
@@ -8855,7 +9257,10 @@ ${preset && preset.jailbreak ? `### **【附录：额外规则】**\n${parseMacr
                 throw new Error(`响应不是 JSON（或被网关改写）\n\n${resText}`);
             }
 
-            let fullReply = (data?.choices?.[0]?.message?.content ?? '');
+            const responseMessage = data?.choices?.[0]?.message || {};
+            const parsedResponse = splitAIResponseReasoning(responseMessage.content, responseMessage);
+            let fullReply = parsedResponse.content;
+            const responseReasoning = parsedResponse.reasoning;
             if (!fullReply.trim()) {
                 showAiErrorModal('线下生成空回', 'choices[0].message.content 为空');
                 return;
@@ -8903,12 +9308,12 @@ ${preset && preset.jailbreak ? `### **【附录：额外规则】**\n${parseMacr
 
             const aiMsgId = 'off_ai_' + Date.now();
             if (isLookingOffline) {
-                appendOfflineEntry('ai', cleanReply, friend.realName, aiMsgId);
+                appendOfflineEntry('ai', cleanReply, friend.realName, aiMsgId, responseReasoning);
             }
             
             saveMessageToHistory(targetChatId, {
                 text: cleanReply, type: 'received', senderName: friend.realName,
-                customAvatar: friend.avatar, isOffline: true, id: aiMsgId
+                customAvatar: friend.avatar, isOffline: true, id: aiMsgId, reasoning: responseReasoning
             });
             
             // 触发后台静默生成弹幕和选项
@@ -9464,7 +9869,20 @@ window.handleImportPresets = function(input) {
                 if (!p.name) p.name = p.name || fileName || 'Imported Preset';
                 
                 if (!p.regexScripts) p.regexScripts = [];
-                
+                if (!p.generationParams) {
+                    p.generationParams = {
+                        temperature: p.temperature,
+                        top_p: p.top_p,
+                        top_k: p.top_k,
+                        min_p: p.min_p,
+                        top_a: p.top_a,
+                        frequency_penalty: p.frequency_penalty,
+                        presence_penalty: p.presence_penalty,
+                        repetition_penalty: p.repetition_penalty,
+                        max_tokens: p.openai_max_tokens
+                    };
+                }
+
                 // 1. 基础字段映射
                 if (p.system_prompt && !p.systemPrompt) p.systemPrompt = p.system_prompt;
                 if (p.description && !p.systemPrompt) p.systemPrompt = p.description;
@@ -9490,7 +9908,13 @@ window.handleImportPresets = function(input) {
                         // 兜底命名
                         if (!pr.name) pr.name = pr.identifier || "提示词片段";
                     });
-                    
+                    p.prompts = getOrderedPresetPrompts(p);
+
+                    const firstNamedPrompt = p.prompts.find(pr => pr && pr.name);
+                    if ((!p.name || p.name === fileName) && firstNamedPrompt && firstNamedPrompt.name) {
+                        p.name = firstNamedPrompt.name;
+                    }
+
                     // 将启用的部分拼合成用于 AI 发送的实际 System Prompt
                     p.systemPrompt = p.prompts.filter(pr => pr.enabled).map(pr => pr.content).join('\n\n');
                     
@@ -9555,6 +9979,7 @@ window.handleImportPresets = function(input) {
             (async () => {
                 await IDB.set(PRESETS_DATA_KEY, tavernPresets);
                 renderPresetsList();
+                loadGenerationPresetsToUI();
                 alert("导入成功！");
             })();
         } catch (err) {
@@ -9581,6 +10006,7 @@ function renderRegexList(scripts) {
     (scripts || []).forEach((script, index) => {
         const div = document.createElement('div');
         div.className = 'regex-script-item';
+        div.dataset.originalIndex = String(index);
         div.style.cssText = 'background:#fff; border:1px solid #ececec; border-radius:16px; padding:14px; box-shadow:0 2px 10px rgba(0,0,0,0.03); display:flex; flex-direction:column; gap:12px;';
         div.innerHTML = `
             <div class="regex-row" style="display:flex; align-items:center; justify-content:space-between; gap:10px;">
@@ -9661,44 +10087,156 @@ window.applyRegexScripts = function(text, scripts) {
     return result;
 }
 
-// === 新增：渲染多条目提示词列表 ===
+// === 多条目提示词编辑器：保留原字段，顺序与 prompt_order 同步 ===
+function createPresetPromptIdentifier() {
+    return 'p_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 8);
+}
+
+function bindPresetPromptDrag(item, handle) {
+    let activePointerId = null;
+
+    const onMove = event => {
+        if (event.pointerId !== activePointerId) return;
+        event.preventDefault();
+        const container = item.parentElement;
+        if (!container) return;
+        const siblings = Array.from(container.querySelectorAll('.preset-prompt-item')).filter(el => el !== item);
+        const next = siblings.find(el => {
+            const rect = el.getBoundingClientRect();
+            return event.clientY < rect.top + rect.height / 2;
+        });
+        if (next) {
+            if (item.nextElementSibling !== next) container.insertBefore(item, next);
+        } else if (container.lastElementChild !== item) {
+            container.appendChild(item);
+        }
+    };
+
+    const onEnd = event => {
+        if (event.pointerId !== activePointerId) return;
+        document.removeEventListener('pointermove', onMove);
+        document.removeEventListener('pointerup', onEnd);
+        document.removeEventListener('pointercancel', onEnd);
+        item.classList.remove('is-dragging');
+        activePointerId = null;
+    };
+
+    handle.addEventListener('pointerdown', event => {
+        if (event.button !== 0 || activePointerId !== null) return;
+        event.preventDefault();
+        activePointerId = event.pointerId;
+        item.classList.add('is-dragging');
+        document.addEventListener('pointermove', onMove, { passive: false });
+        document.addEventListener('pointerup', onEnd);
+        document.addEventListener('pointercancel', onEnd);
+    });
+}
+
+function createPresetPromptElement(prompt = {}) {
+    const div = document.createElement('div');
+    div.className = 'preset-prompt-item';
+    const identifier = String(prompt.identifier || '').trim() || createPresetPromptIdentifier();
+    div.dataset.promptIdentifier = identifier;
+    div._sourcePrompt = prompt;
+    div.innerHTML = `
+        <div class="preset-prompt-header">
+            <span class="preset-prompt-drag" title="拖拽排序" aria-label="拖拽排序"><i class="fas fa-grip-vertical"></i></span>
+            <input type="checkbox" class="p-enabled" title="启用/禁用">
+            <input type="text" class="p-name preset-prompt-title" placeholder="条目名称">
+            <button type="button" class="preset-prompt-delete" onclick="this.closest('.preset-prompt-item').remove()" title="删除条目"><i class="fas fa-trash"></i></button>
+        </div>
+        <div class="preset-prompt-meta">
+            <label>Role
+                <select class="p-role">
+                    <option value="system">System</option>
+                    <option value="user">User</option>
+                    <option value="assistant">Assistant</option>
+                </select>
+            </label>
+            <label>Position
+                <select class="p-position">
+                    <option value="0">按列表顺序</option>
+                    <option value="1">按聊天深度</option>
+                    <option value="6">聊天历史前</option>
+                    <option value="2">聊天历史后</option>
+                    <option value="7">末尾强化</option>
+                </select>
+            </label>
+            <label>Depth
+                <input type="number" class="p-depth" min="0" max="999" step="1" value="4">
+            </label>
+            <label class="preset-marker-toggle" title="作为内置占位符参与排序，不直接发送其内容">
+                <input type="checkbox" class="p-marker"> Marker
+            </label>
+        </div>
+        <div class="preset-prompt-identifier"></div>
+        <textarea class="p-content" rows="4" placeholder="提示词内容，支持 {{char}} 和 {{user}}"></textarea>
+    `;
+
+    div.querySelector('.p-enabled').checked = prompt.enabled !== false;
+    div.querySelector('.p-name').value = prompt.name || '';
+    div.querySelector('.p-content').value = String(prompt.content ?? '');
+    div.querySelector('.p-marker').checked = prompt.marker === true;
+    div.querySelector('.p-role').value = ['system', 'user', 'assistant'].includes(prompt.role) ? prompt.role : 'system';
+    div.querySelector('.preset-prompt-identifier').textContent = 'ID · ' + identifier;
+
+    const positionSelect = div.querySelector('.p-position');
+    const position = prompt.injection_position === undefined || prompt.injection_position === null || prompt.injection_position === ''
+        ? '0' : String(prompt.injection_position);
+    if (!Array.from(positionSelect.options).some(option => option.value === position)) {
+        const option = document.createElement('option');
+        option.value = position;
+        option.textContent = `自定义位置 (${position})`;
+        positionSelect.appendChild(option);
+    }
+    positionSelect.value = position;
+
+    const depthInput = div.querySelector('.p-depth');
+    depthInput.value = prompt.injection_depth ?? 4;
+    const syncDepthState = () => {
+        depthInput.disabled = positionSelect.value !== '1';
+        depthInput.closest('label').classList.toggle('is-disabled', depthInput.disabled);
+    };
+    positionSelect.addEventListener('change', syncDepthState);
+    syncDepthState();
+    bindPresetPromptDrag(div, div.querySelector('.preset-prompt-drag'));
+    return div;
+}
+
 window.renderPresetPromptsList = function(prompts) {
     const container = document.getElementById('pe-prompts-container');
     if (!container) return;
     container.innerHTML = '';
-    
-    (prompts || []).forEach((pr, index) => {
-        const div = document.createElement('div');
-        div.className = 'preset-prompt-item';
-        const checkedStr = pr.enabled ? 'checked' : '';
-        div.innerHTML = `
-            <div class="preset-prompt-header">
-                <input type="checkbox" class="p-enabled" ${checkedStr} style="margin-right:8px; accent-color: var(--theme-accent);" title="启用/禁用">
-                <input type="text" class="p-name preset-prompt-title" placeholder="名称 (如: NSFW, 核心设定)" value="${pr.name || ''}">
-                <i class="fas fa-trash btn-del-regex" onclick="this.closest('.preset-prompt-item').remove()" style="margin-left:8px;" title="删除条目"></i>
-            </div>
-            <textarea class="p-content" rows="4" style="width: 100%; border: 1px solid #ddd; border-radius: 6px; padding: 10px; font-size: calc(13px * var(--font-scale)); line-height: 1.5; resize: vertical; outline: none; box-sizing: border-box; background: transparent; color: #444;" placeholder="提示词内容...">${pr.content || ''}</textarea>
-        `;
-        container.appendChild(div);
+    (prompts || []).forEach(prompt => {
+        container.appendChild(createPresetPromptElement(prompt));
     });
-}
+};
 
-// === 新增：添加空白提示词条目 ===
 window.addPresetPromptItem = function() {
     const container = document.getElementById('pe-prompts-container');
     if (!container) return;
-    const div = document.createElement('div');
-    div.className = 'preset-prompt-item';
-    div.innerHTML = `
-        <div class="preset-prompt-header">
-            <input type="checkbox" class="p-enabled" checked style="margin-right:8px; accent-color: var(--theme-accent);">
-            <input type="text" class="p-name preset-prompt-title" placeholder="名称 (如: New Prompt)" value="新附加提示词">
-            <i class="fas fa-trash btn-del-regex" onclick="this.closest('.preset-prompt-item').remove()" style="margin-left:8px;"></i>
-        </div>
-        <textarea class="p-content" rows="4" style="width: 100%; border: 1px solid #ddd; border-radius: 6px; padding: 10px; font-size: calc(13px * var(--font-scale)); line-height: 1.5; resize: vertical; outline: none; box-sizing: border-box; background: transparent; color: #444;" placeholder="输入新的系统提示词..."></textarea>
-    `;
-    container.appendChild(div);
+    const item = createPresetPromptElement({
+        name: '新附加提示词', content: '', enabled: true, role: 'system',
+        injection_position: 0, injection_depth: 4, marker: false
+    });
+    container.appendChild(item);
+    item.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    item.querySelector('.p-name').focus();
+};
+
+function fillPresetGenerationParams(preset) {
+    const source = preset && preset.generationParams ? preset.generationParams : {};
+    document.querySelectorAll('[data-generation-param]').forEach(input => {
+        const key = input.dataset.generationParam;
+        let value = source[key];
+        if (value === undefined && preset) value = key === 'max_tokens' ? preset.openai_max_tokens : preset[key];
+        input.value = value === undefined || value === null ? '' : String(value);
+    });
 }
+
+window.clearPresetGenerationParams = function() {
+    document.querySelectorAll('[data-generation-param]').forEach(input => { input.value = ''; });
+};
 
 // 切换预设编辑器的 Tab
 window.switchPresetEditorTab = function(tabName) {
@@ -9726,100 +10264,113 @@ window.switchPresetEditorTab = function(tabName) {
 
 // 修改 openPresetEditor 以支持正则列表和多提示词渲染
 window.openPresetEditor = function(id) {
-    let listPane = document.getElementById('preset-list-pane');
-    let editorPane = document.getElementById('preset-editor-pane');
+    const listPane = document.getElementById('preset-list-pane');
+    const editorPane = document.getElementById('preset-editor-pane');
+    const preset = id ? tavernPresets.find(item => item.id === id) : null;
+    if (id && !preset) return;
+
     if (listPane) listPane.style.display = 'none';
     if (editorPane) editorPane.style.display = 'flex';
     currentEditingPresetId = id;
-    
-    let p;
-    if(id) {
-        p = tavernPresets.find(x => x.id === id);
-        document.getElementById('pe-name').value = p.name || '';
-        document.getElementById('pe-jailbreak').value = p.jailbreak || '';
-        
-        // 兼容没有 prompts 数组的旧版配置
-        if (!p.prompts && p.systemPrompt) {
-            p.prompts = [{ name: 'Main Prompt (主提示词)', content: p.systemPrompt, enabled: true }];
-        }
-    } else {
-        p = { regexScripts: [], prompts: [] };
-        document.getElementById('pe-name').value = '';
-        document.getElementById('pe-jailbreak').value = '';
+
+    const draft = preset || { regexScripts: [], prompts: [], generationParams: {} };
+    let prompts = Array.isArray(draft.prompts) ? getOrderedPresetPrompts(draft) : [];
+    if (!prompts.length && draft.systemPrompt) {
+        prompts = [{
+            identifier: 'default_sys', name: 'Main Prompt (主提示词)', content: draft.systemPrompt,
+            enabled: true, role: 'system', injection_position: 0, injection_depth: 4, marker: false
+        }];
     }
-    
-    // 渲染列表
-    renderPresetPromptsList(p.prompts || []);
-    renderRegexList(p.regexScripts || []);
-    
-    // 默认切换到基础预设 Tab
+
+    document.getElementById('pe-name').value = draft.name || '';
+    document.getElementById('pe-jailbreak').value = draft.jailbreak || '';
+    renderPresetPromptsList(prompts);
+    renderRegexList(draft.regexScripts || []);
+    fillPresetGenerationParams(draft);
     switchPresetEditorTab('basic');
 }
 
 // 修改 savePresetEditor 以保存正则列表和多提示词
 window.savePresetEditor = function() {
-    // 1. 收集正则脚本数据
-    const scriptEls = document.querySelectorAll('.regex-script-item');
+    const name = document.getElementById('pe-name').value.trim();
+    if (!name) return alert('请给预设起个名字！');
+
+    const existing = currentEditingPresetId
+        ? tavernPresets.find(item => item.id === currentEditingPresetId)
+        : null;
+    if (currentEditingPresetId && !existing) return;
     const scripts = [];
-    scriptEls.forEach(el => {
+    document.querySelectorAll('#pe-regex-container .regex-script-item').forEach(el => {
         const regex = el.querySelector('.r-pattern').value;
-        const flags = el.querySelector('.r-flags').value;
-        const replace = el.querySelector('.r-replace').value;
-        if (regex) {
-            scripts.push({ regex, flags, replace });
-        }
+        if (!regex) return;
+        const originalIndex = el.dataset.originalIndex === undefined ? -1 : Number(el.dataset.originalIndex);
+        const original = existing && originalIndex >= 0 && existing.regexScripts?.[originalIndex]
+            ? existing.regexScripts[originalIndex] : {};
+        scripts.push({
+            ...original,
+            regex,
+            flags: el.querySelector('.r-flags').value,
+            replace: el.querySelector('.r-replace').value
+        });
     });
 
-    // 2. 收集多条目提示词 (Prompts) 数据
-    const promptEls = document.querySelectorAll('.preset-prompt-item');
+    const usedIdentifiers = new Set();
     const prompts = [];
-    promptEls.forEach(el => {
-        const enabled = el.querySelector('.p-enabled').checked;
-        const name = el.querySelector('.p-name').value;
-        const content = el.querySelector('.p-content').value;
-        if (content || name) {
-            prompts.push({ 
-                name: name || '未命名片段', 
-                content: content, 
-                enabled: enabled, 
-                identifier: 'p_' + Math.random().toString(36).substr(2, 6) 
-            });
+    document.querySelectorAll('#pe-prompts-container .preset-prompt-item').forEach(el => {
+        const original = el._sourcePrompt || {};
+        let identifier = String(el.dataset.promptIdentifier || original.identifier || createPresetPromptIdentifier());
+        if (usedIdentifiers.has(identifier.toLowerCase())) {
+            const base = identifier;
+            let suffix = 2;
+            while (usedIdentifiers.has(`${base}_${suffix}`.toLowerCase())) suffix++;
+            identifier = `${base}_${suffix}`;
         }
+        usedIdentifiers.add(identifier.toLowerCase());
+
+        const promptName = el.querySelector('.p-name').value.trim();
+        const content = el.querySelector('.p-content').value;
+        if (!promptName && !content && !original.identifier) return;
+        prompts.push({
+            ...original,
+            identifier,
+            name: promptName || '未命名片段',
+            content,
+            enabled: el.querySelector('.p-enabled').checked,
+            role: el.querySelector('.p-role').value,
+            injection_position: Number(el.querySelector('.p-position').value),
+            injection_depth: Math.max(0, Number(el.querySelector('.p-depth').value) || 0),
+            marker: el.querySelector('.p-marker').checked
+        });
     });
 
-    const name = document.getElementById('pe-name').value;
-    const jail = document.getElementById('pe-jailbreak').value;
-    
-    if(!name) return alert('请给预设起个名字！');
+    const generationParams = { ...((existing && existing.generationParams) || {}) };
+    document.querySelectorAll('[data-generation-param]').forEach(input => {
+        const key = input.dataset.generationParam;
+        const raw = input.value.trim();
+        if (!raw) delete generationParams[key];
+        else if (Number.isFinite(Number(raw))) generationParams[key] = Number(raw);
+    });
 
-    // 把被勾选启用的提示词拼合起来作为最终传输的系统提示词
-    let finalSystemPrompt = prompts.filter(pr => pr.enabled).map(pr => pr.content).join('\n\n');
+    const preset = existing || {
+        id: 'pre_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6)
+    };
+    Object.assign(preset, {
+        name,
+        systemPrompt: prompts.filter(item => item.enabled).map(item => item.content).filter(Boolean).join('\n\n'),
+        prompts,
+        prompt_order: syncPresetGlobalPromptOrder(existing, prompts),
+        jailbreak: document.getElementById('pe-jailbreak').value,
+        regexScripts: scripts,
+        generationParams
+    });
+    if (!existing) tavernPresets.push(preset);
 
-    if (currentEditingPresetId) {
-        const p = tavernPresets.find(x => x.id === currentEditingPresetId);
-        p.name = name; 
-        p.systemPrompt = finalSystemPrompt; 
-        p.prompts = prompts;
-        p.jailbreak = jail;
-        p.regexScripts = scripts;
-    } else {
-        const newP = {
-            id: 'pre_' + Date.now(),
-            name: name,
-            systemPrompt: finalSystemPrompt,
-            prompts: prompts,
-            jailbreak: jail,
-            regexScripts: scripts
-        };
-        tavernPresets.push(newP);
-    }
-    
-    // 保存数据
     localStorage.setItem(PRESETS_DATA_KEY, JSON.stringify(tavernPresets));
-    if (typeof IDB !== 'undefined') IDB.set(PRESETS_DATA_KEY, tavernPresets); 
-    
+    if (typeof IDB !== 'undefined') IDB.set(PRESETS_DATA_KEY, tavernPresets);
     renderPresetsList();
+    loadGenerationPresetsToUI();
     closePresetEditor();
+    if (typeof showToast === 'function') showToast('预设已保存');
 }
 
 // =========================================
@@ -9977,6 +10528,7 @@ async function rebuildHistoryFromChatDom(chatId) {
         const customAvatar = type === 'received' ? (r.querySelector('.chat-avatar-img')?.src || '') : '';
         // 核心修复：找回原来的 ID，丢了 ID 就删不掉了
         const msgId = r.getAttribute('data-msg-id') || ('msg_' + Date.now() + '_' + Math.random().toString(36).substr(2, 5));
+        const reasoning = r.dataset.reasoning || '';
 
         return {
             id: msgId,
@@ -9985,6 +10537,7 @@ async function rebuildHistoryFromChatDom(chatId) {
             senderName,
             customAvatar,
             translation,
+            ...(reasoning ? { reasoning } : {}),
             timestamp: Date.now()
         };
     });
@@ -12217,7 +12770,10 @@ window.sendHiddenAIMessage = async function(prompt, targetId) {
         });
         if (!res.ok) return '';
         const data = await res.json();
-        const reply = (data?.choices?.[0]?.message?.content || '').trim();
+        const responseMessage = data?.choices?.[0]?.message || {};
+        const parsedResponse = splitAIResponseReasoning(responseMessage.content, responseMessage);
+        const reply = parsedResponse.content;
+        const responseReasoning = parsedResponse.reasoning;
 
         if (reply) {
             // 过滤掉STATUS块，只取正文
@@ -12229,14 +12785,14 @@ window.sendHiddenAIMessage = async function(prompt, targetId) {
                     const chatLayer = document.getElementById('chatLayer');
                     const isLookingAtThisChat = chatLayer && chatLayer.classList.contains('show') && currentChatId === targetChatId && currentChatType === targetChatType;
                     if (isLookingAtThisChat) {
-                        appendMessage(clean, 'received', avatarUrl, null, null, aiMsgId);
+                        appendMessage(clean, 'received', avatarUrl, null, null, aiMsgId, null, responseReasoning);
                     } else {
                         const dockDot = document.getElementById('dock-dot');
                         if (dockDot) dockDot.style.display = 'block';
                     }
                     saveMessageToHistory(targetChatId, {
                         id: aiMsgId, text: clean, type: 'received',
-                        customAvatar: avatarUrl, senderName: targetChatId
+                        customAvatar: avatarUrl, senderName: targetChatId, reasoning: responseReasoning
                     });
                 }, 600);
             }
