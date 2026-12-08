@@ -260,6 +260,7 @@ async function main() {
             assert.ok(source.includes('window.openPromptPreview = async function()'), '缺少 Prompt 预览入口');
             assert.ok(source.includes('window.rememberCurrentMessage = async function()'), '缺少手动记忆入口');
             assert.ok(source.includes("row.item.status !== 'pending'"), '自动合并未保护未完成记忆');
+            assert.ok(source.includes('parseInt(settings.autoMemoryReviewInterval, 10) || 10'), '自动记忆默认轮数不是 10');
         }
         for (const html of [read('index.html'), read('android/app/src/main/assets/www/index.html')]) {
             const macros = html.indexOf('js/chat_macros.js');
@@ -275,6 +276,7 @@ async function main() {
             assert.ok(html.includes('onclick="openPromptPreview()"'), '缺少 Prompt 预览按钮');
             assert.ok(html.includes('id="menu-btn-remember"'), '缺少“让 TA 记住”菜单');
             assert.ok(html.includes('id="cs-auto-memory-toggle"'), '缺少自动记忆开关');
+            assert.ok(html.includes('id="cs-auto-memory-interval" min="1" max="20" value="10"'), '自动记忆默认输入值不是 10');
         }
     });
 

@@ -4314,7 +4314,7 @@ window.openChatSettingsPage = function() {
     const autoMemoryToggle = document.getElementById('cs-auto-memory-toggle');
     if (autoMemoryToggle) {
         autoMemoryToggle.checked = settings.autoMemoryManager !== false;
-        document.getElementById('cs-auto-memory-interval').value = settings.autoMemoryReviewInterval || 3;
+        document.getElementById('cs-auto-memory-interval').value = settings.autoMemoryReviewInterval || 10;
     }
     
     // 翻译设置 (下拉框和输入框)
@@ -4765,7 +4765,7 @@ window.saveChatSettings = async function () {
     const autoMemoryToggle = document.getElementById('cs-auto-memory-toggle');
     if (autoMemoryToggle) {
         friend.chatSettings.autoMemoryManager = autoMemoryToggle.checked;
-        friend.chatSettings.autoMemoryReviewInterval = Math.max(1, Math.min(20, parseInt(document.getElementById('cs-auto-memory-interval').value) || 3));
+        friend.chatSettings.autoMemoryReviewInterval = Math.max(1, Math.min(20, parseInt(document.getElementById('cs-auto-memory-interval').value) || 10));
     }
     
     const transModeEl = document.getElementById('cs-translation-mode');
@@ -8556,7 +8556,7 @@ function scheduleAutoMemoryReview(chatId, userMessage, aiReply, names = {}) {
     if (settings.autoMemoryManager === false) return;
     const totalTurns = friend.totalTurns || 0;
     const lastReview = friend.lastMemoryReviewTurn || 0;
-    const interval = Math.max(1, Math.min(20, parseInt(settings.autoMemoryReviewInterval, 10) || 3));
+    const interval = Math.max(1, Math.min(20, parseInt(settings.autoMemoryReviewInterval, 10) || 10));
     if (totalTurns - lastReview < interval || memoryReviewRunning) return;
     setTimeout(() => runAutoMemoryReview(chatId, userMessage, aiReply, names), 1000);
 }
