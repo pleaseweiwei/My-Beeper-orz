@@ -84,6 +84,32 @@ async function main() {
         assert.equal(sandbox.isReasoningHidden(), true);
     });
 
+    await test('SSE 累加正文、OpenAI 思考与 Anthropic 思考增量', async () => {
+        const chunks = [
+            'data: {"choices":[{"delta":{"reasoning_content":"思"}}]}\n\n',
+            'data: {"choices":[{"delta":{"reasoning_content":"考","content":"你好"}}]}\n\n',
+            'data: {"type":"content_block_delta","delta":{"type":"thinking_delta","thinking":"！"}}\n\n',
+            'data: {"choices":[{"delta":{"content":"，世界"}}]}\n\ndata: [DONE]\n\n'
+        ];
+        const encoder = new TextEncoder();
+        let index = 0;
+        const response = { body: { getReader: () => ({
+            read: async () => index < chunks.length
+                ? { done: false, value: encoder.encode(chunks[index++]) }
+                : { done: true, value: undefined }
+        }) } };
+        const sandbox = { console, window: {}, TextDecoder, Uint8Array };
+        vm.createContext(sandbox);
+        vm.runInContext(read('js/chat_stream.js'), sandbox);
+        let updates = 0;
+        const result = await sandbox.readChatCompletionStream(response, () => updates++);
+        assert.equal(result.content, '你好，世界');
+        assert.equal(result.reasoning, '思考！');
+        assert.equal(updates, 4);
+        assert.equal(sandbox.getChatStreamPreviewText('<think>尚未完成'), '');
+        assert.equal(sandbox.getChatStreamPreviewText('正文[STATUS_START]尚未完成'), '正文');
+    });
+
     await test('正则区分提示词阶段与 markdownOnly 展示阶段', () => {
         const localStorage = createStore();
         localStorage.setItem('myCoolPhone_aiSettings', JSON.stringify({ activePresetId: 'p' }));
@@ -162,7 +188,7 @@ async function main() {
     });
 
     await test('Android 共有资源与关键聊天逻辑保持同步', () => {
-        for (const relative of ['js/chat_macros.js', 'js/chat_reasoning.js', 'css/modules.css']) {
+        for (const relative of ['js/chat_macros.js', 'js/chat_reasoning.js', 'js/chat_stream.js', 'css/modules.css']) {
             assert.equal(read(relative), read('android/app/src/main/assets/www', relative), `${relative} 与 Android 不一致`);
         }
         const androidApps = read('android/app/src/main/assets/www/js/apps.js');
@@ -175,8 +201,9 @@ async function main() {
         for (const html of [read('index.html'), read('android/app/src/main/assets/www/index.html')]) {
             const macros = html.indexOf('js/chat_macros.js');
             const reasoning = html.indexOf('js/chat_reasoning.js');
+            const stream = html.indexOf('js/chat_stream.js');
             const apps = html.indexOf('js/apps.js');
-            assert.ok(macros >= 0 && reasoning > macros && apps > reasoning, '脚本加载顺序错误');
+            assert.ok(macros >= 0 && reasoning > macros && stream > reasoning && apps > stream, '脚本加载顺序错误');
             assert.ok(html.includes('hide-reasoning-toggle'), '缺少思考隐藏开关');
         }
     });

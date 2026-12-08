@@ -3162,6 +3162,7 @@ if (isTranslationEnabled === true) {
         model: settings.model,
         messages: finalMessages
     }, getGenerationPayloadParams(settings, activePreset));
+    if (targetChatType === 'single') payload.stream = true;
 
     let baseUrl = (settings.endpoint || '').replace(/\/$/, '');
     const apiUrl = baseUrl.endsWith('/v1') ? `${baseUrl}/chat/completions` : `${baseUrl}/v1/chat/completions`;
@@ -3174,14 +3175,54 @@ if (isTranslationEnabled === true) {
             signal: currentAiController.signal
         });
 
-        document.getElementById(loadingId)?.remove();
+        if (!response.ok) {
+            document.getElementById(loadingId)?.remove();
+            throw new Error(`HTTP ${response.status}`);
+        }
 
-        if (!response.ok) throw new Error(`HTTP ${response.status}`);
-        const data = await response.json();
-        const responseMessage = data?.choices?.[0]?.message || {};
-        const parsedResponse = splitAIResponseReasoning(responseMessage.content, responseMessage);
-        let aiReply = parsedResponse.content;
-        const responseReasoning = applyPresetRegexScripts(parsedResponse.reasoning, activePresetScripts, 'think');
+        let aiReply = '';
+        let responseReasoning = '';
+        const contentType = response.headers.get('content-type') || '';
+        const canStream = targetChatType === 'single' && response.body &&
+            typeof readChatCompletionStream === 'function' && !contentType.includes('application/json');
+        if (canStream) {
+            loadingBubble.classList.remove('loading');
+            loadingBubble.innerHTML = '';
+            const previewText = document.createElement('div');
+            previewText.className = 'stream-preview-content';
+            previewText.style.whiteSpace = 'pre-wrap';
+            previewText.textContent = '...';
+            loadingBubble.appendChild(previewText);
+            let lastReasoning = '';
+            const streamed = await readChatCompletionStream(response, state => {
+                if (!loadingBubble.isConnected) return;
+                const preview = getChatStreamPreviewText(state.content);
+                previewText.textContent = preview || (state.reasoning ? '正在思考…' : '...');
+                if (state.reasoning !== lastReasoning) {
+                    lastReasoning = state.reasoning;
+                    const existing = loadingBubble.querySelector('.message-reasoning');
+                    const wasOpen = existing ? existing.open : false;
+                    const details = createReasoningDetails(state.reasoning);
+                    if (details) {
+                        details.open = wasOpen;
+                        loadingBubble.insertBefore(details, previewText);
+                        if (existing) existing.remove();
+                    } else if (existing) existing.remove();
+                }
+                chatMessages.scrollTop = chatMessages.scrollHeight;
+            });
+            document.getElementById(loadingId)?.remove();
+            const parsedResponse = splitAIResponseReasoning(streamed.content, { reasoning_content: streamed.reasoning });
+            aiReply = parsedResponse.content;
+            responseReasoning = applyPresetRegexScripts(parsedResponse.reasoning, activePresetScripts, 'think');
+        } else {
+            document.getElementById(loadingId)?.remove();
+            const data = await response.json();
+            const responseMessage = data?.choices?.[0]?.message || {};
+            const parsedResponse = splitAIResponseReasoning(responseMessage.content, responseMessage);
+            aiReply = parsedResponse.content;
+            responseReasoning = applyPresetRegexScripts(parsedResponse.reasoning, activePresetScripts, 'think');
+        }
 
         if (!aiReply) {
             showAiErrorModal('线上生成空回', '返回数据为空。');
