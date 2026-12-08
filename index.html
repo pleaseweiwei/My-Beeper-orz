@@ -1687,6 +1687,16 @@
                         <span class="slider round"></span>
                       </label>
                     </div>
+                    <div class="stg-toggle-row">
+                      <div>
+                        <div class="stg-tr-title">隐藏思考过程</div>
+                        <div class="stg-tr-sub">收到回复时不在气泡上方显示思考区</div>
+                      </div>
+                      <label class="switch" style="margin:0; flex-shrink:0;">
+                        <input type="checkbox" id="hide-reasoning-toggle">
+                        <span class="slider round"></span>
+                      </label>
+                    </div>
                     <div class="form-group" style="border-bottom:none;">
                       <button type="button" class="stg-ps-btn" onclick="checkAppUpdateManually()" style="width:100%; background:rgba(0,0,0,0.05); color:#555;">
                         <i class="fas fa-sync-alt"></i> 检查更新
@@ -1954,6 +1964,20 @@
             <div class="cs-white-card">
                 <div class="cs-col">
                     <textarea id="cs-persona" rows="8" placeholder="角色的核心性格、身份设定..." style="line-height:1.65;"></textarea>
+                </div>
+            </div>
+
+            <div class="cs-label">AUTHOR'S NOTE</div>
+            <div class="cs-white-card">
+                <div class="cs-col">
+                    <textarea id="cs-author-note" rows="3" placeholder="写一条每轮都生效的旁注，会按插入深度混入聊天上下文..." style="line-height:1.6;"></textarea>
+                </div>
+                <div class="cs-row">
+                    <div style="flex:1;">
+                        <div class="cs-row-label">插入深度</div>
+                        <div class="cs-row-sub">数值越小越靠近最新消息，0 为最后一条</div>
+                    </div>
+                    <input type="number" id="cs-author-note-depth" min="0" max="50" value="4" style="width:64px;text-align:center;">
                 </div>
             </div>
 

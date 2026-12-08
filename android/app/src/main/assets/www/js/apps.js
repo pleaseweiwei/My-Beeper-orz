@@ -1185,6 +1185,9 @@ function initSettingsAndPresets() {
         const metaToggle = document.getElementById('enable-meta-delete-toggle');
         if(metaToggle) metaToggle.checked = settings.enableMetaDelete === true;
 
+        const hideReasoningToggle = document.getElementById('hide-reasoning-toggle');
+        if (hideReasoningToggle) hideReasoningToggle.checked = settings.hideReasoning === true;
+
         updateUIForProvider(settings.provider || 'custom');
         const modelSelect = document.getElementById('model-select');
         if (settings.model) {
@@ -1281,6 +1284,7 @@ function saveAllSettings() {
         voiceModel: document.getElementById('voice-model-select') ? document.getElementById('voice-model-select').value : '',
         temperature: document.getElementById('temperature-slider').value,
         enableMetaDelete: document.getElementById('enable-meta-delete-toggle') ? document.getElementById('enable-meta-delete-toggle').checked : false,
+        hideReasoning: document.getElementById('hide-reasoning-toggle') ? document.getElementById('hide-reasoning-toggle').checked : false,
         activePresetId: document.getElementById('generation-preset-select') ? document.getElementById('generation-preset-select').value : ''
     };
     localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
@@ -1345,18 +1349,66 @@ function applySelectedPreset(e) {
     }
 }
 
+// 统一宏上下文：角色卡拆分字段与运行时变量都在这里汇总
+function getChatMacroContext(friend, charName, userName) {
+    const f = friend || {};
+    const now = new Date();
+    const pad = n => String(n).padStart(2, '0');
+    const mesExamples = f.mesExample || f.mesExamples || '';
+    return {
+        char: charName || f.realName || '助手',
+        user: userName || 'User',
+        description: f.description || f.persona || '',
+        personality: f.personality || '',
+        scenario: f.scenario || '',
+        mesExamples,
+        persona: f.persona || '',
+        date: `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`,
+        time: `${pad(now.getHours())}:${pad(now.getMinutes())}`
+    };
+}
+
+function expandChatMacros(text, context) {
+    if (!text) return '';
+    const ctx = context || getChatMacroContext(null, '', '');
+    return String(text).replace(/\{\{\s*([a-zA-Z_]+)\s*\}\}/g, (whole, rawKey) => {
+        const key = rawKey.toLowerCase();
+        if (key === 'newline') return '\n';
+        if (key === 'random') return String(Math.floor(Math.random() * 100) + 1);
+        if (key === 'mes_example' || key === 'mesexamples') return String(ctx.mesExamples || '');
+        return Object.prototype.hasOwnProperty.call(ctx, key) ? String(ctx[key] ?? '') : whole;
+    });
+}
+
 function applyPresetMacros(text, charName, userName) {
-    return String(text || '')
-        .replace(/{{char}}/gi, charName || '{{char}}')
-        .replace(/{{user}}/gi, userName || '{{user}}');
+    const friend = (typeof friendsData !== 'undefined' && typeof currentChatId !== 'undefined')
+        ? friendsData[currentChatId]
+        : null;
+    return expandChatMacros(text, getChatMacroContext(friend, charName, userName));
 }
 
 function splitAIResponseReasoning(content, responseMessage) {
     const reasoningParts = [];
-    const nativeReasoning = responseMessage && (responseMessage.reasoning_content ?? responseMessage.reasoning);
+    const nativeReasoning = responseMessage && (responseMessage.reasoning_content ?? responseMessage.reasoning ?? responseMessage.thinking);
     if (typeof nativeReasoning === 'string' && nativeReasoning.trim()) reasoningParts.push(nativeReasoning.trim());
 
-    let cleanContent = String(content ?? '');
+    let cleanContent = '';
+    if (Array.isArray(content)) {
+        // 兼容 Anthropic 风格 content 数组：text 与 thinking 块分开收集
+        cleanContent = content.map(part => {
+            if (!part || typeof part !== 'object') return typeof part === 'string' ? part : '';
+            if (part.type === 'thinking') {
+                if (typeof part.thinking === 'string' && part.thinking.trim()) reasoningParts.push(part.thinking.trim());
+                return '';
+            }
+            if (part.type === 'redacted_thinking') return '';
+            if (typeof part.text === 'string') return part.text;
+            if (typeof part.content === 'string') return part.content;
+            return '';
+        }).filter(Boolean).join('\n');
+    } else {
+        cleanContent = String(content ?? '');
+    }
     cleanContent = cleanContent.replace(/<think\b[^>]*>([\s\S]*?)(?:<\/think\s*>|$)/gi, (_, reasoning) => {
         if (reasoning.trim()) reasoningParts.push(reasoning.trim());
         return '';
@@ -1367,9 +1419,18 @@ function splitAIResponseReasoning(content, responseMessage) {
     };
 }
 
+function isReasoningHidden() {
+    try {
+        const settings = JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}');
+        return settings && settings.hideReasoning === true;
+    } catch (e) {
+        return false;
+    }
+}
+
 function createReasoningDetails(reasoning) {
     const text = String(reasoning || '').trim();
-    if (!text) return null;
+    if (!text || isReasoningHidden()) return null;
     const details = document.createElement('details');
     details.className = 'message-reasoning';
     details.dataset.reasoning = text;
@@ -1391,12 +1452,16 @@ function createReasoningDetails(reasoning) {
 window.splitAIResponseReasoning = splitAIResponseReasoning;
 window.createReasoningDetails = createReasoningDetails;
 
-function applyPresetRegexScripts(text, scripts) {
+// placement: 'user' 用户输入 / 'ai' AI 输出 / 'think' 思考内容
+// render=true 时才执行 markdownOnly 脚本（只影响展示，不影响提示词）
+function applyPresetRegexScripts(text, scripts, placement = 'ai', render = false) {
     let result = String(text || '');
     if (!Array.isArray(scripts)) return result;
 
     for (const script of scripts) {
         if (!script || !script.regex) continue;
+        if ((script.placement || 'ai') !== placement) continue;
+        if (script.markdownOnly && !render) continue;
         try {
             const flags = typeof script.flags === 'string' && script.flags ? script.flags : 'g';
             const regex = new RegExp(script.regex, flags);
@@ -1410,6 +1475,17 @@ function applyPresetRegexScripts(text, scripts) {
         }
     }
     return result;
+}
+
+// 兼容导入预设里常见的 placement 数组/字符串
+function normalizeImportedRegexPlacement(raw) {
+    if (Array.isArray(raw)) {
+        if (raw.includes(2)) return 'ai';
+        if (raw.includes(1) || raw.includes(0)) return 'user';
+        return 'ai';
+    }
+    if (typeof raw === 'string' && ['user', 'ai', 'think'].includes(raw)) return raw;
+    return 'ai';
 }
 
 // 内置块 id 的别名表：预设条目与 Marker 可命中同一个内置块
@@ -2686,6 +2762,7 @@ async function sendMessageToAI(userMessage) {
             }
             return line; 
         }).join('\n');
+        userMessage = applyPresetRegexScripts(userMessage, activePresetScripts, 'user');
     }
 
    // --- 翻译模式检查 ---
@@ -2743,7 +2820,7 @@ if (targetChatType !== 'group') {
         const currentAffection = Number(f.affection || 0);
         const myName = (typeof personasMeta !== 'undefined' && currentPersonaId && personasMeta[currentPersonaId]) ? personasMeta[currentPersonaId].name : 'User';
         charName = f.realName || '助手';
-        const parseMacros = (str) => str ? String(str).replace(/{{char}}/gi, charName).replace(/{{user}}/gi, myName) : '';
+        const parseMacros = (str) => expandChatMacros(str, getChatMacroContext(f, charName, myName));
 
         let wbData = { before_char: '', after_char: '', depth_items: [] };
         if (typeof constructWorldInfoPrompt === 'function') {
@@ -2772,11 +2849,19 @@ if (targetChatType !== 'group') {
   - 当前基准时间: ${_timeStr} (请根据我们各自的现实映射地区，推算此时对应的地方时差与大致天气、昼夜状态，并在对话和状态中自然体现出来，允许自由切换使用货币)`;
         }
 
+        // 角色卡字段拆分：有拆分字段时按字段标注，否则回退到合并后的 persona
+        const _charFieldParts = [];
+        if (f.description) _charFieldParts.push(`- **角色描述**: ${parseMacros(f.description)}`);
+        if (f.personality) _charFieldParts.push(`- **性格特点**: ${parseMacros(f.personality)}`);
+        if (f.scenario) _charFieldParts.push(`- **初始场景**: ${parseMacros(f.scenario)}`);
+        if (f.mesExample) _charFieldParts.push(`- **对话示例**:\n${parseMacros(f.mesExample)}`);
+        const _charCoreText = _charFieldParts.length ? _charFieldParts.join('\n') : parseMacros(f.persona || '小王');
+
         addPromptBlock('character_core', `
 ### **【第一部分：角色核心设定】**
 你现在将扮演一个名为“**${charName}**”的角色。
 - **核心人设**:
-${parseMacros(f.persona || '小王')}
+${_charCoreText}
 `);
         addPromptBlock('relation_anchor', `
 ### **【第二部分：世界观与关系锚点】**
@@ -3072,6 +3157,13 @@ if (isTranslationEnabled === true) {
             depthItems.push({ depth: Math.max(0, parseInt(item.depth) || 0), role: 'system', content: applyPresetMacros(item.content, charName, activePresetUserName) });
         });
     }
+    if (targetChatType === 'single' && f.authorNote) {
+        depthItems.push({
+            depth: Math.max(0, parseInt(f.authorNoteDepth) || 0),
+            role: 'system',
+            content: parseMacros(f.authorNote)
+        });
+    }
     depthItems
         .map((item, index) => ({ item, index }))
         .sort((a, b) => (b.item.depth - a.item.depth) || (a.index - b.index))
@@ -3136,7 +3228,7 @@ if (isTranslationEnabled === true) {
         const responseMessage = data?.choices?.[0]?.message || {};
         const parsedResponse = splitAIResponseReasoning(responseMessage.content, responseMessage);
         let aiReply = parsedResponse.content;
-        const responseReasoning = parsedResponse.reasoning;
+        const responseReasoning = applyPresetRegexScripts(parsedResponse.reasoning, activePresetScripts, 'think', true);
 
         if (!aiReply) {
             showAiErrorModal('线上生成空回', '返回数据为空。');
@@ -3147,7 +3239,7 @@ if (isTranslationEnabled === true) {
             aiReply = checkForVideoCallRequest(aiReply, currentChatId);
         }
 
-        aiReply = applyPresetRegexScripts(aiReply, activePresetScripts);
+        aiReply = applyPresetRegexScripts(aiReply, activePresetScripts, 'ai', true);
 
         // === 处理返回结果 ===
         if (targetChatType === 'group') {
@@ -3957,6 +4049,10 @@ window.openChatSettingsPage = function() {
     document.getElementById('cs-realname').value = friend.realName || '';
     document.getElementById('cs-remark').value = friend.remark || '';
     document.getElementById('cs-persona').value = friend.persona || '';
+    const authorNoteEl = document.getElementById('cs-author-note');
+    if (authorNoteEl) authorNoteEl.value = friend.authorNote || '';
+    const authorNoteDepthEl = document.getElementById('cs-author-note-depth');
+    if (authorNoteDepthEl) authorNoteDepthEl.value = Number.isFinite(Number(friend.authorNoteDepth)) ? Number(friend.authorNoteDepth) : 4;
     // 开场白统一编辑框回填
     const _currentGreeting = getEffectiveGreeting(friend);
     const _unifiedTA = document.getElementById('cs-greeting-unified');
@@ -4459,7 +4555,21 @@ window.saveChatSettings = async function () {
     // 1. 获取新数据
     friend.realName = document.getElementById('cs-realname').value.trim();
     friend.remark = document.getElementById('cs-remark').value.trim();
-    friend.persona = document.getElementById('cs-persona').value.trim();
+    const _previousPersona = friend.persona || '';
+    const _newPersona = document.getElementById('cs-persona').value.trim();
+    friend.persona = _newPersona;
+    // 手动改过合并人设后，拆分字段不再代表最新设定，清掉以避免覆盖
+    if (_newPersona !== _previousPersona && (friend.description || friend.personality || friend.scenario || friend.mesExample)) {
+        friend.description = '';
+        friend.personality = '';
+        friend.scenario = '';
+        friend.mesExample = '';
+    }
+
+    const authorNoteEl = document.getElementById('cs-author-note');
+    if (authorNoteEl) friend.authorNote = authorNoteEl.value.trim();
+    const authorNoteDepthEl = document.getElementById('cs-author-note-depth');
+    if (authorNoteDepthEl) friend.authorNoteDepth = Math.max(0, parseInt(authorNoteDepthEl.value) || 0);
     
     const unifiedGreeting = document.getElementById('cs-greeting-unified');
     if (unifiedGreeting) {
@@ -7910,6 +8020,10 @@ ${mesExample}
     realName: charName,
     remark: charName,
     persona: fullPersona,
+    description: description,
+    personality: personality,
+    scenario: scenario,
+    mesExample: mesExample,
     worldbook: linkedWorldBookIds,
     greetingList: greetingList,
     greetingSelected: 0,
@@ -8911,10 +9025,7 @@ window.sendOfflineMessage = async function(isRegen = false) {
 
     const charName = friend.realName || '助手';
     const myName = (typeof personasMeta !== 'undefined' && typeof currentPersonaId !== 'undefined' && personasMeta[currentPersonaId]) ? personasMeta[currentPersonaId].name : 'User';
-    const parseMacros = (str) => {
-        if (!str) return '';
-        return String(str).replace(/{{char}}/gi, charName).replace(/{{user}}/gi, myName);
-    };
+    const parseMacros = (str) => expandChatMacros(str, getChatMacroContext(friend, charName, myName));
 
      // ==========================================
     // 核心重构：三明治 Prompt 结构 (强化人设权重)
@@ -9941,7 +10052,9 @@ window.handleImportPresets = function(input) {
                     p.regexScripts = [...p.regexScripts, ...p.regexes.map(r => ({
                         regex: r.regex || r.pattern || '', 
                         flags: r.flags || 'g', 
-                        replace: r.replace || r.replacement || ''
+                        replace: r.replace || r.replacement || '',
+                        placement: normalizeImportedRegexPlacement(r.placement),
+                        markdownOnly: r.markdownOnly === true
                     }))];
                 }
 
@@ -9960,7 +10073,9 @@ window.handleImportPresets = function(input) {
                         p.regexScripts.push({
                             regex: pat,
                             flags: flg,
-                            replace: r.replaceString || ''
+                            replace: r.replaceString || '',
+                            placement: normalizeImportedRegexPlacement(r.placement),
+                            markdownOnly: r.markdownOnly === true
                         });
                     });
                 }
@@ -10005,6 +10120,7 @@ function renderRegexList(scripts) {
 
     (scripts || []).forEach((script, index) => {
         const div = document.createElement('div');
+        const placement = script.placement || 'ai';
         div.className = 'regex-script-item';
         div.dataset.originalIndex = String(index);
         div.style.cssText = 'background:#fff; border:1px solid #ececec; border-radius:16px; padding:14px; box-shadow:0 2px 10px rgba(0,0,0,0.03); display:flex; flex-direction:column; gap:12px;';
@@ -10021,6 +10137,19 @@ function renderRegexList(scripts) {
                     </div>
                     <i class="fas fa-trash btn-del-regex" onclick="this.closest('.regex-script-item').remove()" style="width:30px; height:30px; border-radius:10px; background:#f8f8f8; border:1px solid #ececec; color:#999; display:flex; align-items:center; justify-content:center; cursor:pointer;" title="删除正则"></i>
                 </div>
+            </div>
+            <div class="regex-row" style="display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap;">
+                <div style="display:flex; align-items:center; gap:8px;">
+                    <span style="font-size: calc(10px * var(--font-scale)); color:#999; letter-spacing:1px; font-weight:700; text-transform:uppercase;">Placement</span>
+                    <select class="r-placement" style="border:1px solid #e9e9e9; border-radius:8px; background:#fafafa; padding:5px 8px; font-size: calc(12px * var(--font-scale)); color:#333; outline:none;">
+                        <option value="user" ${placement === 'user' ? 'selected' : ''}>用户输入</option>
+                        <option value="ai" ${placement === 'ai' ? 'selected' : ''}>AI 输出</option>
+                        <option value="think" ${placement === 'think' ? 'selected' : ''}>思考内容</option>
+                    </select>
+                </div>
+                <label style="display:flex; align-items:center; gap:6px; font-size: calc(11px * var(--font-scale)); color:#666; cursor:pointer;">
+                    <input type="checkbox" class="r-markdown" ${script.markdownOnly ? 'checked' : ''}> 仅 Markdown 展示
+                </label>
             </div>
             <div style="display:flex; flex-direction:column; gap:6px;">
                 <div style="font-size: calc(10px * var(--font-scale)); color:#999; letter-spacing:1px; font-weight:700; text-transform:uppercase;">Find Regex</div>
@@ -10055,6 +10184,19 @@ window.addRegexScriptItem = function() {
                 </div>
                 <i class="fas fa-trash btn-del-regex" onclick="this.closest('.regex-script-item').remove()" style="width:30px; height:30px; border-radius:10px; background:#f8f8f8; border:1px solid #ececec; color:#999; display:flex; align-items:center; justify-content:center; cursor:pointer;" title="删除正则"></i>
             </div>
+        </div>
+        <div class="regex-row" style="display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap;">
+            <div style="display:flex; align-items:center; gap:8px;">
+                <span style="font-size: calc(10px * var(--font-scale)); color:#999; letter-spacing:1px; font-weight:700; text-transform:uppercase;">Placement</span>
+                <select class="r-placement" style="border:1px solid #e9e9e9; border-radius:8px; background:#fafafa; padding:5px 8px; font-size: calc(12px * var(--font-scale)); color:#333; outline:none;">
+                    <option value="user">用户输入</option>
+                    <option value="ai" selected>AI 输出</option>
+                    <option value="think">思考内容</option>
+                </select>
+            </div>
+            <label style="display:flex; align-items:center; gap:6px; font-size: calc(11px * var(--font-scale)); color:#666; cursor:pointer;">
+                <input type="checkbox" class="r-markdown"> 仅 Markdown 展示
+            </label>
         </div>
         <div style="display:flex; flex-direction:column; gap:6px;">
             <div style="font-size: calc(10px * var(--font-scale)); color:#999; letter-spacing:1px; font-weight:700; text-transform:uppercase;">Find Regex</div>
@@ -10306,11 +10448,14 @@ window.savePresetEditor = function() {
         const originalIndex = el.dataset.originalIndex === undefined ? -1 : Number(el.dataset.originalIndex);
         const original = existing && originalIndex >= 0 && existing.regexScripts?.[originalIndex]
             ? existing.regexScripts[originalIndex] : {};
+        const placementEl = el.querySelector('.r-placement');
         scripts.push({
             ...original,
             regex,
             flags: el.querySelector('.r-flags').value,
-            replace: el.querySelector('.r-replace').value
+            replace: el.querySelector('.r-replace').value,
+            placement: placementEl ? placementEl.value : (original.placement || 'ai'),
+            markdownOnly: !!(el.querySelector('.r-markdown') && el.querySelector('.r-markdown').checked)
         });
     });
 
