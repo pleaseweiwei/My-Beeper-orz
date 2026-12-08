@@ -53,7 +53,7 @@ function selectRelevantMemories(items, query, options = {}) {
     const scored = entries.map(entry => {
         let score = 0;
         if (queryTokens.size) {
-            tokenizeChatMemory(entry.text).forEach(token => { if (queryTokens.has(token)) score++; });
+            tokenizeChatMemory([entry.text].concat(entry.item.keywords || []).join(' ')).forEach(token => { if (queryTokens.has(token)) score++; });
         }
         return { entry, score };
     }).filter(row => row.score > 0 && !selected.has(row.entry.index));

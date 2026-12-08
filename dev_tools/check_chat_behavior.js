@@ -139,6 +139,30 @@ async function main() {
         assert.equal(sandbox.inferMemoryCardState('【未完成事项】：下周去海边').status, 'pending');
         assert.equal(sandbox.inferMemoryCardState('【未完成事项】：无').status, 'active');
         assert.equal(sandbox.createMemoryCard('重要原话', { pinned: true }).pinned, true);
+        const keywordItems = [{ text: '我不吃香菜', keywords: ['外卖', '饮食'] }];
+        const recalled = sandbox.selectRelevantMemories(keywordItems, '今天点外卖', { limit: 4, maxChars: 300 });
+        assert.ok(Array.from(recalled, item => item.text).includes('我不吃香菜'));
+    });
+
+    await test('记忆管家解析并应用新增、更新、完成和删除', () => {
+        const sandbox = { console, window: {} };
+        vm.createContext(sandbox);
+        vm.runInContext(read('js/chat_memory.js'), sandbox);
+        vm.runInContext(read('js/chat_memory_manager.js'), sandbox);
+        const friend = {
+            summaries: [
+                sandbox.createMemoryCard('喜欢咖啡'),
+                sandbox.createMemoryCard('答应下周去海边', { kind: 'promise', status: 'pending' }),
+                sandbox.createMemoryCard('旧错误记忆')
+            ]
+        };
+        const operations = sandbox.parseMemoryReviewResponse('```json\n[\n  { "op": "add", "type": "preference", "text": "不吃香菜", "keywords": ["外卖", "饮食"] },\n  { "op": "update", "targetIndex": 0, "text": "最近因为影响睡眠而减少喝咖啡" },\n  { "op": "done", "targetIndex": 1 },\n  { "op": "delete", "targetIndex": 2 }\n]\n```');
+        const changes = sandbox.applyMemoryOperations(friend, operations);
+        assert.equal(changes.length, 4);
+        assert.deepEqual(friend.summaries.map(item => item.text), ['最近因为影响睡眠而减少喝咖啡', '答应下周去海边', '不吃香菜']);
+        assert.equal(friend.summaries[0].status, 'active');
+        assert.equal(friend.summaries[1].status, 'done');
+        assert.equal(JSON.stringify(friend.summaries[2].keywords), JSON.stringify(['外卖', '饮食']));
     });
 
     await test('正则区分提示词阶段与 markdownOnly 展示阶段', () => {
@@ -219,13 +243,14 @@ async function main() {
     });
 
     await test('Android 共有资源与关键聊天逻辑保持同步', () => {
-        for (const relative of ['js/chat_macros.js', 'js/chat_reasoning.js', 'js/chat_stream.js', 'js/chat_memory.js', 'css/modules.css']) {
+        for (const relative of ['js/chat_macros.js', 'js/chat_reasoning.js', 'js/chat_stream.js', 'js/chat_memory.js', 'js/chat_memory_manager.js', 'css/modules.css']) {
             assert.equal(read(relative), read('android/app/src/main/assets/www', relative), `${relative} 与 Android 不一致`);
         }
         const androidApps = read('android/app/src/main/assets/www/js/apps.js');
         for (const name of [
             'applyPresetRegexScripts', 'applyMarkdownOnlyRegexForDisplay', 'normalizeImportedRegexPlacement',
-            'getActiveGenerationPreset', 'refreshVisibleReasoningUI', 'renderRegexList', 'performOnlineRegen', 'createEditableItem'
+            'getActiveGenerationPreset', 'refreshVisibleReasoningUI', 'renderRegexList', 'performOnlineRegen', 'createEditableItem',
+            'scheduleAutoMemoryReview', 'runAutoMemoryReview'
         ]) {
             assert.equal(extractFunction(androidApps, name), extractFunction(appsSource, name), `${name} 与 Android 不一致`);
         }
@@ -241,13 +266,15 @@ async function main() {
             const reasoning = html.indexOf('js/chat_reasoning.js');
             const stream = html.indexOf('js/chat_stream.js');
             const memory = html.indexOf('js/chat_memory.js');
+            const manager = html.indexOf('js/chat_memory_manager.js');
             const apps = html.indexOf('js/apps.js');
-            assert.ok(macros >= 0 && reasoning > macros && stream > reasoning && memory > stream && apps > memory, '脚本加载顺序错误');
+            assert.ok(macros >= 0 && reasoning > macros && stream > reasoning && memory > stream && manager > memory && apps > manager, '脚本加载顺序错误');
             assert.ok(html.includes('hide-reasoning-toggle'), '缺少思考隐藏开关');
             assert.ok(html.includes('cs-memory-retrieval-toggle'), '缺少记忆检索开关');
             assert.ok(html.includes('id="promptPreviewModal"'), '缺少 Prompt 预览面板');
             assert.ok(html.includes('onclick="openPromptPreview()"'), '缺少 Prompt 预览按钮');
             assert.ok(html.includes('id="menu-btn-remember"'), '缺少“让 TA 记住”菜单');
+            assert.ok(html.includes('id="cs-auto-memory-toggle"'), '缺少自动记忆开关');
         }
     });
 

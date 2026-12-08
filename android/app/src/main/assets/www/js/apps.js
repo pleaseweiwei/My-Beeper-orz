@@ -3683,6 +3683,7 @@ if (isTranslationEnabled === true) {
 
             // ===== 第二次请求：后台静默更新心声/状态/弹幕/朋友圈 =====
             updateMindStateInBackground(targetChatId, userMessage, pureTextReply);
+            if (!options.skipMemoryReview) scheduleAutoMemoryReview(targetChatId, userMessage, pureTextReply, { user: currentName, character: fName });
         }
     } catch (error) {
         if (error.name === 'AbortError') {
@@ -4204,6 +4205,11 @@ window.openChatSettingsPage = function() {
         document.getElementById('cs-memory-retrieval-limit').value = settings.memoryRetrievalLimit || 4;
         document.getElementById('cs-memory-retrieval-chars').value = settings.memoryRetrievalChars || 1200;
     }
+    const autoMemoryToggle = document.getElementById('cs-auto-memory-toggle');
+    if (autoMemoryToggle) {
+        autoMemoryToggle.checked = settings.autoMemoryManager !== false;
+        document.getElementById('cs-auto-memory-interval').value = settings.autoMemoryReviewInterval || 3;
+    }
     
     // 翻译设置 (下拉框和输入框)
     document.getElementById('cs-translation-mode').value = settings.translationMode || 'off';
@@ -4649,6 +4655,11 @@ window.saveChatSettings = async function () {
         friend.chatSettings.memoryRetrievalEnabled = memoryRetrievalEl.checked;
         friend.chatSettings.memoryRetrievalLimit = Math.max(1, Math.min(20, parseInt(document.getElementById('cs-memory-retrieval-limit').value) || 4));
         friend.chatSettings.memoryRetrievalChars = Math.max(100, Math.min(8000, parseInt(document.getElementById('cs-memory-retrieval-chars').value) || 1200));
+    }
+    const autoMemoryToggle = document.getElementById('cs-auto-memory-toggle');
+    if (autoMemoryToggle) {
+        friend.chatSettings.autoMemoryManager = autoMemoryToggle.checked;
+        friend.chatSettings.autoMemoryReviewInterval = Math.max(1, Math.min(20, parseInt(document.getElementById('cs-auto-memory-interval').value) || 3));
     }
     
     const transModeEl = document.getElementById('cs-translation-mode');
@@ -8365,6 +8376,88 @@ window.handleMenuAction = function(action) {
     if (menuEl) menuEl.classList.remove('show');
 }
 
+let memoryReviewRunning = false;
+function scheduleAutoMemoryReview(chatId, userMessage, aiReply, names = {}) {
+    const friend = friendsData[chatId];
+    if (!friend || currentChatType !== 'single') return;
+    const settings = friend.chatSettings || {};
+    if (settings.autoMemoryManager === false) return;
+    const totalTurns = friend.totalTurns || 0;
+    const lastReview = friend.lastMemoryReviewTurn || 0;
+    const interval = Math.max(1, Math.min(20, parseInt(settings.autoMemoryReviewInterval, 10) || 3));
+    if (totalTurns - lastReview < interval || memoryReviewRunning) return;
+    setTimeout(() => runAutoMemoryReview(chatId, userMessage, aiReply, names), 1000);
+}
+
+async function runAutoMemoryReview(chatId, userMessage, aiReply, names = {}) {
+    if (memoryReviewRunning) return;
+    memoryReviewRunning = true;
+    try {
+        const friend = friendsData[chatId];
+        if (!friend || typeof buildMemoryReviewPrompt !== 'function' || typeof parseMemoryReviewResponse !== 'function') return;
+        ensureFriendSummaryFields(friend);
+        let recent = [];
+        try {
+            const history = await loadChatHistory(chatId);
+            recent = (history || []).slice(-14).map(message => ({
+                role: message.type === 'sent' ? 'user' : 'ai',
+                text: message.text
+            }));
+        } catch (_) {}
+        const memoryList = friend.summaries.map((item, index) => ({
+            index, id: item.id, kind: item.kind, status: item.status, text: item.text
+        }));
+        const totalTurns = friend.totalTurns || 0;
+        friend.lastMemoryReviewTurn = totalTurns;
+        const response = await callAiForSpecialTask(buildMemoryReviewPrompt(memoryList, recent, names));
+        const operations = parseMemoryReviewResponse(response);
+        if (!operations.length) { await saveFriendsData(); return; }
+        const snapshot = JSON.parse(JSON.stringify(friend.summaries));
+        const changes = applyMemoryOperations(friend, operations);
+        await saveFriendsData();
+        if (changes.length) {
+            if (currentChatId === chatId && typeof showMemoryReviewToast === 'function') showMemoryReviewToast(changes, snapshot, chatId);
+            if (document.getElementById('summaryApp') && document.getElementById('summaryApp').style.display === 'flex') renderSummaryUI();
+        }
+    } catch (error) {
+        console.error('auto memory review failed:', error);
+    } finally {
+        memoryReviewRunning = false;
+    }
+}
+
+window.showMemoryReviewToast = function(changes, snapshot, chatId) {
+    const old = document.getElementById('memory-review-toast');
+    if (old) old.remove();
+    const toast = document.createElement('div');
+    toast.id = 'memory-review-toast';
+    toast.style.cssText = 'position:fixed;left:50%;bottom:88px;transform:translateX(-50%);z-index:12000;max-width:calc(100% - 32px);background:rgba(20,20,20,.92);color:#fff;border-radius:16px;padding:12px 14px;box-shadow:0 10px 30px rgba(0,0,0,.25);font-size:13px;line-height:1.5;box-sizing:border-box;';
+    const title = document.createElement('div');
+    title.textContent = '记忆管家已更新';
+    title.style.cssText = 'font-weight:700;margin-bottom:6px;';
+    const list = document.createElement('div');
+    list.textContent = changes.slice(0, 3).join('；') + (changes.length > 3 ? ` 等 ${changes.length} 条` : '');
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = '撤销';
+    button.style.cssText = 'margin-top:8px;border:none;background:rgba(255,255,255,.15);color:#fff;border-radius:999px;padding:6px 12px;cursor:pointer;font-size:12px;';
+    button.addEventListener('click', () => {
+        const friend = friendsData[chatId];
+        if (friend) {
+            friend.summaries = JSON.parse(JSON.stringify(snapshot));
+            saveFriendsData().then(() => {
+                if (document.getElementById('summaryApp') && document.getElementById('summaryApp').style.display === 'flex') renderSummaryUI();
+            });
+        }
+        toast.remove();
+    });
+    toast.appendChild(title);
+    toast.appendChild(list);
+    toast.appendChild(button);
+    document.body.appendChild(toast);
+    setTimeout(() => toast.remove(), 10000);
+};
+
 window.rememberCurrentMessage = async function() {
     const target = currentMenuTarget;
     if (!target || !currentChatId || currentChatType !== 'single') return;
@@ -10768,7 +10861,7 @@ async function performOnlineRegen(rowElement) {
     if (aiBtn) {
         aiBtn.classList.add('processing');
     }
-    sendMessageToAI('').finally(() => {
+    sendMessageToAI('', { skipMemoryReview: true }).finally(() => {
         if (aiBtn) {
             aiBtn.classList.remove('processing');
         }
