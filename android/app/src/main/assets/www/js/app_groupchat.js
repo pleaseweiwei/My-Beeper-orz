@@ -911,11 +911,14 @@ ${historyText || '(暂无历史记录)'}
 
         // 逐条延迟展示
         let cumulativeDelay = 0;
+        // 同一次群聊生成的多条气泡，只在第一条可见气泡上显示思考胶囊
+        let batchReasoningUsed = false;
         messages.forEach((msg, index) => {
             const delay = index === 0 ? 300 : (600 + Math.random() * 800);
             cumulativeDelay += delay;
 
             setTimeout(async () => {
+                const segReasoning = batchReasoningUsed ? null : responseReasoning;
                 const mem = findMemberByName(msg.name, group.members);
                 const avatarUrl = mem && mem.avatar ? mem.avatar :
                     `https://api.dicebear.com/7.x/avataaars/svg?seed=${encodeURIComponent(msg.name)}`;
@@ -931,7 +934,7 @@ ${historyText || '(暂无历史记录)'}
                                              currentChatId === targetGroupId && currentChatType === 'group';
 
                 if (isLookingAtThisGroup) {
-                    appendMessage(content, 'received', avatarUrl, displayName, null, aiMsgId, null, responseReasoning);
+                    appendMessage(content, 'received', avatarUrl, displayName, null, aiMsgId, null, segReasoning);
                 } else {
                     if (typeof showToast === 'function') {
                         showToast(`[${group.name}] ${displayName}: 发来了一条新消息`);
@@ -945,8 +948,9 @@ ${historyText || '(暂无历史记录)'}
 
                 await saveMessageToHistory(targetGroupId, {
                     id: aiMsgId, text: content, type: 'received',
-                    senderName: msg.name, customAvatar: avatarUrl, reasoning: responseReasoning
+                    senderName: msg.name, customAvatar: avatarUrl, reasoning: segReasoning
                 });
+                if (segReasoning) batchReasoningUsed = true;
 
                 if (groupsData[targetGroupId]) {
                     groupsData[targetGroupId].lastMessage = `${msg.name}: ${content.substring(0, 20)}`;

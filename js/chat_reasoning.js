@@ -67,6 +67,21 @@ function createReasoningDetails(reasoning) {
     return details;
 }
 
+// 同一次生成拆出的多条气泡，只在第一条上显示思考胶囊。
+// 判断当前消息是否与容器内最后一条已渲染的 received 消息属于同一次生成：
+// 同一发送者 + 时间戳相差小于 5 秒（一次生成内的消息渲染间隔远小于此）。
+function isDuplicateBatchReasoning(container, senderName, msgTs) {
+    if (!container || !senderName) return false;
+    const rows = container.querySelectorAll('.chat-row.received');
+    const last = rows[rows.length - 1];
+    if (!last || !last.dataset.reasoning) return false;
+    if ((last.dataset.msgSender || '') !== String(senderName)) return false;
+    const lastTs = parseInt(last.dataset.msgTs || '0', 10);
+    const curTs = parseInt(msgTs || '0', 10);
+    return lastTs > 0 && curTs > 0 && (curTs - lastTs) < 5000;
+}
+
 window.splitAIResponseReasoning = splitAIResponseReasoning;
 window.isReasoningHidden = isReasoningHidden;
 window.createReasoningDetails = createReasoningDetails;
+window.isDuplicateBatchReasoning = isDuplicateBatchReasoning;

@@ -1385,6 +1385,7 @@ function saveAllSettings() {
 // 隐藏思考开关：立即保存并刷新当前已渲染的思考区
 function refreshVisibleReasoningUI() {
     const hidden = isReasoningHidden();
+    let _lastShownSender = null, _lastShownTs = 0;
     document.querySelectorAll('#chatMessages .chat-row.received').forEach(row => {
         const wrapper = row.querySelector('.message-content-wrapper');
         if (!wrapper) return;
@@ -1393,9 +1394,21 @@ function refreshVisibleReasoningUI() {
             if (existing) existing.remove();
             return;
         }
+        const sender = row.dataset.msgSender || '';
+        const ts = parseInt(row.dataset.msgTs || '0', 10);
+        const isDup = row.dataset.reasoning && _lastShownSender !== null &&
+            sender === _lastShownSender && (ts - _lastShownTs) < 5000;
+        if (isDup) {
+            if (existing) existing.remove();
+            return;
+        }
         if (!existing && row.dataset.reasoning) {
             const details = createReasoningDetails(row.dataset.reasoning);
             if (details) wrapper.insertBefore(details, wrapper.firstChild);
+        }
+        if (row.dataset.reasoning) {
+            _lastShownSender = sender;
+            _lastShownTs = ts;
         }
     });
     document.querySelectorAll('#offline-log-container .offline-entry.ai').forEach(entry => {
@@ -3632,9 +3645,12 @@ Format matters, but staying in character as ${charName} is the absolute priority
             const fName = friendsData[currentName]?.remark || friendsData[currentName]?.realName;
 
             let cumulativeDelay = 0;
+            // 同一次生成拆出的多条气泡，只在第一条真正渲染出来的气泡上显示思考胶囊
+            let batchReasoningUsed = false;
 
                       for (let index = 0; index < chatResponseArr.length; index++) {
                 const msgObj = chatResponseArr[index];
+                const segReasoning = batchReasoningUsed ? null : responseReasoning;
                 const msgContent = msgObj.content || '';
                 const msgType_json = msgObj.type || 'text';
                 const delay = index === 0 ? 100 : (800 + Math.min((msgContent || '').length, 60) * 50);
@@ -3658,7 +3674,7 @@ Format matters, but staying in character as ${charName} is the absolute priority
                         textToSave = `[表情:${stickerName}]`;
                         textToRender = textToSave;
                         if (!textToRender.trim() && !transText) { _saveAndNotify(); return; }
-                        if (isLookingAtThisChat) appendMessage(textToRender, 'received', avatarUrl, fName, transText, aiMsgId, null, responseReasoning);
+                        if (isLookingAtThisChat) appendMessage(textToRender, 'received', avatarUrl, fName, transText, aiMsgId, null, segReasoning);
                         _saveAndNotify(); return;
                     }
 
@@ -3667,7 +3683,7 @@ Format matters, but staying in character as ${charName} is the absolute priority
                         textToSave = `[VOICE]${voiceText}`;
                         textToRender = textToSave;
                         if (!textToRender.trim() && !transText) { _saveAndNotify(); return; }
-                        if (isLookingAtThisChat) appendMessage(textToRender, 'received', avatarUrl, fName, transText, aiMsgId, null, responseReasoning);
+                        if (isLookingAtThisChat) appendMessage(textToRender, 'received', avatarUrl, fName, transText, aiMsgId, null, segReasoning);
                         _saveAndNotify(); return;
                     }
 
@@ -3690,7 +3706,7 @@ Format matters, but staying in character as ${charName} is the absolute priority
                         textToSave = msgText;
                         textToRender = msgText;
                         if (!textToRender.trim() && !transText) { _saveAndNotify(); return; }
-                        if (isLookingAtThisChat) appendMessage(textToRender, 'received', avatarUrl, fName, transText, aiMsgId, null, responseReasoning);
+                        if (isLookingAtThisChat) appendMessage(textToRender, 'received', avatarUrl, fName, transText, aiMsgId, null, segReasoning);
                         _saveAndNotify(); return;
                     }
 
@@ -3700,7 +3716,7 @@ Format matters, but staying in character as ${charName} is the absolute priority
                         textToSave = `[INTIMATE_AI2ME:${limit}:pending:${aiMsgId}]`;
                         textToRender = textToSave;
                         if (!textToRender.trim() && !transText) { _saveAndNotify(); return; }
-                        if (isLookingAtThisChat) appendMessage(textToRender, 'received', avatarUrl, fName, transText, aiMsgId, null, responseReasoning);
+                        if (isLookingAtThisChat) appendMessage(textToRender, 'received', avatarUrl, fName, transText, aiMsgId, null, segReasoning);
                         _saveAndNotify(); return;
                     }
 
@@ -3720,7 +3736,7 @@ Format matters, but staying in character as ${charName} is the absolute priority
                         textToRender = textToSave;
                         if (typeof window.deductBalanceForTakeout === 'function') window.deductBalanceForTakeout(price, shop);
                         if (!textToRender.trim() && !transText) { _saveAndNotify(); return; }
-                        if (isLookingAtThisChat) appendMessage(textToRender, 'received', avatarUrl, fName, transText, aiMsgId, null, responseReasoning);
+                        if (isLookingAtThisChat) appendMessage(textToRender, 'received', avatarUrl, fName, transText, aiMsgId, null, segReasoning);
                         startTakeoutDeliveryTimer(targetChatId, shop);
                         _saveAndNotify(); return;
                     }
@@ -3742,7 +3758,7 @@ Format matters, but staying in character as ${charName} is the absolute priority
                         textToSave = `[MAP_CARD:${meLoc}|${aiLoc}|${dist}||true]`;
                         textToRender = textToSave;
                         if (!textToRender.trim() && !transText) { _saveAndNotify(); return; }
-                        if (isLookingAtThisChat) appendMessage(textToRender, 'received', avatarUrl, fName, transText, aiMsgId, null, responseReasoning);
+                        if (isLookingAtThisChat) appendMessage(textToRender, 'received', avatarUrl, fName, transText, aiMsgId, null, segReasoning);
                         _saveAndNotify(); return;
                     }
 
@@ -3778,7 +3794,7 @@ Format matters, but staying in character as ${charName} is the absolute priority
                         transText = null; // 【新增】内联表情包不需要翻译
                         textToSave = `[表情:${inlineStickerMatch[1].trim()}]`;
                         textToRender = textToSave;
-                        if (isLookingAtThisChat) appendMessage(textToRender, 'received', avatarUrl, null, transText, aiMsgId, null, responseReasoning);
+                        if (isLookingAtThisChat) appendMessage(textToRender, 'received', avatarUrl, null, transText, aiMsgId, null, segReasoning);
                         _saveAndNotify(); return;
                     }
 
@@ -3803,7 +3819,7 @@ Format matters, but staying in character as ${charName} is the absolute priority
                     textToSave = msgText;
                     textToRender = msgText;
                     // 【保留】如果是普通文本，这里的 transText 会保留并上屏
-                    if (isLookingAtThisChat) appendMessage(textToRender, 'received', avatarUrl, null, transText, aiMsgId, null, responseReasoning);
+                    if (isLookingAtThisChat) appendMessage(textToRender, 'received', avatarUrl, null, transText, aiMsgId, null, segReasoning);
 
                     _saveAndNotify();
 
@@ -3820,9 +3836,11 @@ Format matters, but staying in character as ${charName} is the absolute priority
                                 type: msgType,
                                 customAvatar: avatarUrl,
                                 translation: transText, // 存入数据库
-                                reasoning: msgType === 'received' ? responseReasoning : '',
+                                reasoning: msgType === 'received' ? segReasoning : '',
                                 senderName: currentName
                             });
+                            // 本次生成的思考胶囊只挂在第一条可见气泡上，后续气泡不再重复显示
+                            if (msgType === 'received' && segReasoning) batchReasoningUsed = true;
                         }
                     }
                 }, cumulativeDelay);
@@ -5908,6 +5926,7 @@ window.appendMessage = function(text, type, customAvatar = null, senderName = nu
     // 【修复】移到 system/PAT_NOTICE 的 early return 之前，确保所有消息类型都更新 _lastChatMsgTimestamp
     (function() {
         const _msgTs = (timestamp && timestamp > 0) ? timestamp : Date.now();
+        row.dataset.msgTs = String(_msgTs);
         // 真实微信风格：5分钟内的相邻消息不显示时间戳
         if (_msgTs - _lastChatMsgTimestamp >= 5 * 60 * 1000) {
             const _tb = document.createElement('div');
@@ -5979,8 +5998,13 @@ window.appendMessage = function(text, type, customAvatar = null, senderName = nu
     const contentWrapper = document.createElement('div');
     contentWrapper.className = 'message-content-wrapper';
     if (type === 'received') {
-        const reasoningDetails = createReasoningDetails(reasoning);
-        if (reasoningDetails) contentWrapper.appendChild(reasoningDetails);
+        const _dupReasoning = typeof isDuplicateBatchReasoning === 'function'
+            ? isDuplicateBatchReasoning(chatMessages, senderName, parseInt(row.dataset.msgTs || '0', 10))
+            : false;
+        if (!_dupReasoning) {
+            const reasoningDetails = createReasoningDetails(reasoning);
+            if (reasoningDetails) contentWrapper.appendChild(reasoningDetails);
+        }
     }
 
     const bubble = document.createElement('div');
