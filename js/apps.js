@@ -2744,11 +2744,12 @@ function formatChatPreviewText(text, isOffline = false) {
     return text.length > 25 ? text.slice(0, 25) + '...' : text;
 }
 // === 升级版 AI 发送逻辑 (完整生态 + JSON 核心引擎版) ===
-async function sendMessageToAI(userMessage) {
-    if (currentAiController) {
-        currentAiController.abort();
+async function sendMessageToAI(userMessage, options = {}) {
+    const previewOnly = options.previewOnly === true;
+    if (!previewOnly) {
+        if (currentAiController) currentAiController.abort();
+        currentAiController = new AbortController();
     }
-    currentAiController = new AbortController();
     const targetChatId = currentChatId;
     const targetChatType = currentChatType;
 
@@ -2764,14 +2765,17 @@ async function sendMessageToAI(userMessage) {
     const activePreset = getActiveGenerationPreset();
     const activePresetScripts = activePreset && Array.isArray(activePreset.regexScripts) ? activePreset.regexScripts : [];
     
-    // 显示 loading 动画
+    // 预览只组装 Prompt，不创建 loading，也不中止正在进行的生成
     const loadingId = 'loading-' + Date.now();
-    const loadingBubble = document.createElement('div');
-    loadingBubble.className = 'message-bubble loading';
-    loadingBubble.id = loadingId;
-    loadingBubble.innerHTML = '<i class="fas fa-circle-notch fa-spin"></i> ...';
-    chatMessages.appendChild(loadingBubble);
-    chatMessages.scrollTop = chatMessages.scrollHeight;
+    let loadingBubble = null;
+    if (!previewOnly) {
+        loadingBubble = document.createElement('div');
+        loadingBubble.className = 'message-bubble loading';
+        loadingBubble.id = loadingId;
+        loadingBubble.innerHTML = '<i class="fas fa-circle-notch fa-spin"></i> ...';
+        chatMessages.appendChild(loadingBubble);
+        chatMessages.scrollTop = chatMessages.scrollHeight;
+    }
 
     let systemPrompt = "";
     const myPromptBlocks = [];
@@ -3280,6 +3284,7 @@ Format matters, but staying in character as ${charName} is the absolute priority
         messages: finalMessages
     }, getGenerationPayloadParams(settings, activePreset));
     if (targetChatType === 'single') payload.stream = true;
+    if (previewOnly) return { payload, messages: finalMessages, blocks: window._lastPromptBlocks || [] };
 
     let baseUrl = (settings.endpoint || '').replace(/\/$/, '');
     const apiUrl = baseUrl.endsWith('/v1') ? `${baseUrl}/chat/completions` : `${baseUrl}/v1/chat/completions`;
@@ -3796,6 +3801,36 @@ Format matters, but staying in character as ${charName} is the absolute priority
     }
 }
 
+
+window.openPromptPreview = async function() {
+    if (!currentChatId) return alert('请先进入一个聊天');
+    try {
+        const input = document.getElementById('chatInput');
+        const result = await sendMessageToAI(input ? input.value : '', { previewOnly: true });
+        if (!result) return;
+        const previewPayload = Object.assign({}, result.payload, {
+            messages: result.payload.messages.map(message => {
+                if (!Array.isArray(message.content)) return message;
+                return Object.assign({}, message, {
+                    content: message.content.map(part => {
+                        if (part.type !== 'image_url' || !part.image_url || !String(part.image_url.url).startsWith('data:')) return part;
+                        return { type: 'image_url', image_url: { url: `[Base64 图片，${part.image_url.url.length} 字符]` } };
+                    })
+                });
+            })
+        });
+        document.getElementById('prompt-preview-meta').textContent =
+            `${result.payload.model || '未设置模型'} · ${result.messages.length} 条消息\n块顺序：${result.blocks.map(block => block.id).join(' → ') || '无'}`;
+        document.getElementById('prompt-preview-content').textContent = JSON.stringify(previewPayload, null, 2);
+        document.getElementById('promptPreviewModal').style.display = 'flex';
+    } catch (error) {
+        showAiErrorModal('Prompt 预览失败', error && error.message ? error.message : String(error));
+    }
+};
+window.closePromptPreview = function() {
+    const modal = document.getElementById('promptPreviewModal');
+    if (modal) modal.style.display = 'none';
+};
 
 // ===== 第二次请求：后台静默更新弹幕（心声已在第一次请求完成） =====
 async function updateMindStateInBackground(chatId, userMessage, aiReply) {

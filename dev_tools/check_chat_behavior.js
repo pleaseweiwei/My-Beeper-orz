@@ -217,6 +217,11 @@ async function main() {
         ]) {
             assert.equal(extractFunction(androidApps, name), extractFunction(appsSource, name), `${name} 与 Android 不一致`);
         }
+        for (const source of [appsSource, androidApps]) {
+            assert.ok(source.includes('options.previewOnly === true'), '缺少 Prompt 预览模式');
+            assert.ok(source.includes("if (previewOnly) return { payload, messages: finalMessages"), '预览未在请求前返回');
+            assert.ok(source.includes('window.openPromptPreview = async function()'), '缺少 Prompt 预览入口');
+        }
         for (const html of [read('index.html'), read('android/app/src/main/assets/www/index.html')]) {
             const macros = html.indexOf('js/chat_macros.js');
             const reasoning = html.indexOf('js/chat_reasoning.js');
@@ -226,6 +231,8 @@ async function main() {
             assert.ok(macros >= 0 && reasoning > macros && stream > reasoning && memory > stream && apps > memory, '脚本加载顺序错误');
             assert.ok(html.includes('hide-reasoning-toggle'), '缺少思考隐藏开关');
             assert.ok(html.includes('cs-memory-retrieval-toggle'), '缺少记忆检索开关');
+            assert.ok(html.includes('id="promptPreviewModal"'), '缺少 Prompt 预览面板');
+            assert.ok(html.includes('onclick="openPromptPreview()"'), '缺少 Prompt 预览按钮');
         }
     });
 
