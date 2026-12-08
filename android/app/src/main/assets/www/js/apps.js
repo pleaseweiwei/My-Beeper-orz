@@ -8355,12 +8355,31 @@ window.handleMenuAction = function(action) {
         case 'edit':
             performEdit(id, text, element);
             break;
+        case 'remember':
+            rememberCurrentMessage();
+            break;
     }
 
     // 【修复4：手动关闭菜单】执行完操作后关闭
     const menuEl = document.getElementById('wc-bubble-menu');
     if (menuEl) menuEl.classList.remove('show');
 }
+
+window.rememberCurrentMessage = async function() {
+    const target = currentMenuTarget;
+    if (!target || !currentChatId || currentChatType !== 'single') return;
+    const friend = friendsData[currentChatId];
+    if (!friend) return;
+    const text = prompt('要让 TA 记住什么？可以直接纠正原话：', String(target.text || '').slice(0, 500));
+    if (text === null || !text.trim()) return;
+    ensureFriendSummaryFields(friend);
+    friend.summaries.push(createMemoryCard(text.trim(), {
+        kind: 'manual', pinned: true, status: 'active',
+        startTurn: 0, endTurn: 0, sourceMessageId: target.id
+    }));
+    await saveFriendsData();
+    alert('已加入重要记忆，之后每次聊天都会优先带上。');
+};
 
 // --- 编辑消息核心逻辑 ---
 async function performEdit(msgId, originalText, rowElement) {
@@ -8644,7 +8663,9 @@ function showBubbleMenu(e, id, text, type, rowElement) {
     const menu = document.getElementById('wc-bubble-menu');
     const revokeBtn = document.getElementById('menu-btn-revoke');
     const regenBtn = document.getElementById('menu-btn-regen');
-    
+    const rememberBtn = document.getElementById('menu-btn-remember');
+    if (rememberBtn) rememberBtn.style.display = currentChatType === 'single' && (type === 'sent' || type === 'received') ? 'block' : 'none';
+
     if (document.getElementById('chatMessages').classList.contains('selection-mode')) return;
 
     currentMenuTarget = { id, text, type, element: rowElement };
@@ -11373,7 +11394,7 @@ ensureFriendSummaryFields(friend);
         [...friend.summaries].reverse().forEach((summary) => {
             // 找出它在原数组中的真实索引，以便保存和删除时不出错
             const realIndex = friend.summaries.indexOf(summary);
-            const item = createEditableItem(realIndex, summary.text, 'summary', summary.startTurn, summary.endTurn);
+            const item = createEditableItem(realIndex, summary.text, 'summary', summary.startTurn, summary.endTurn, summary);
             summaryContainer.appendChild(item);
         });
     } else {
@@ -11395,28 +11416,54 @@ ensureFriendSummaryFields(friend);
 }
 
 // 辅助函数：创建高定版的可编辑项
-function createEditableItem(index, text, type, startTurn = null, endTurn = null) {
+function createEditableItem(index, text, type, startTurn = null, endTurn = null, memory = null) {
     const item = document.createElement('div');
-    item.className = 'sk-memory-item'; 
-    
-    let badgeHtml = '';
+    item.className = 'sk-memory-item';
+    const badges = [];
     if (type === 'summary' && startTurn !== null && endTurn !== null) {
-        let label = startTurn === "All" ? "宏观大串联" : `Turn ${startTurn} - ${endTurn}`;
-        badgeHtml = `<div class="sk-memory-badge">${label}</div>`;
+        badges.push(startTurn === 'All' ? '宏观大串联' : `Turn ${startTurn} - ${endTurn}`);
     } else if (type === 'relationship') {
-        badgeHtml = `<div class="sk-memory-badge" style="background:#ff7e67;">重大事件</div>`;
+        badges.push('重大事件');
     }
+    if (memory && memory.pinned) badges.push('重要');
+    if (memory && memory.status === 'pending') badges.push('未完成');
+    if (memory && memory.status === 'done') badges.push('已完成');
+    const badgeHtml = badges.length
+        ? `<div style="display:flex;gap:6px;flex-wrap:wrap;">${badges.map(label => `<div class="sk-memory-badge">${label}</div>`).join('')}</div>`
+        : '';
+    const memoryActions = type === 'summary' ? `
+            <i class="fas fa-thumbtack" title="${memory && memory.pinned ? '取消重要标记' : '标为重要'}" style="${memory && memory.pinned ? 'color:#4a90e2;' : ''}" onclick="toggleMemoryPinned(${index}, this)"></i>
+            <i class="fas ${memory && memory.status === 'pending' ? 'fa-check-circle' : 'fa-hourglass-half'}" title="${memory && memory.status === 'pending' ? '标记为已完成' : '标记为未完成'}" style="${memory && memory.status === 'pending' ? 'color:#f59e0b;' : ''}" onclick="toggleMemoryStatus(${index}, this)"></i>` : '';
 
     item.innerHTML = `
         ${badgeHtml}
-        <textarea class="sk-memory-textarea" spellcheck="false">${text}</textarea>
+        <textarea class="sk-memory-textarea" spellcheck="false"></textarea>
         <div class="sk-memory-actions">
-            <i class="fas fa-save" title="保存修改" onclick="saveItem(${index}, '${type}', this)"></i>
+            <i class="fas fa-save" title="保存纠正" onclick="saveItem(${index}, '${type}', this)"></i>
+            ${memoryActions}
             <i class="fas fa-trash" title="删除" onclick="deleteItem(${index}, '${type}', this)"></i>
         </div>
     `;
+    item.querySelector('.sk-memory-textarea').value = String(text || '');
     return item;
 }
+
+window.toggleMemoryPinned = async function(index) {
+    const memory = friendsData[currentChatId] && friendsData[currentChatId].summaries[index];
+    if (!memory) return;
+    memory.pinned = memory.pinned !== true;
+    await saveFriendsData();
+    renderSummaryUI();
+};
+
+window.toggleMemoryStatus = async function(index) {
+    const memory = friendsData[currentChatId] && friendsData[currentChatId].summaries[index];
+    if (!memory) return;
+    memory.status = memory.status === 'pending' ? 'done' : 'pending';
+    if (memory.status === 'pending') memory.kind = 'pending';
+    await saveFriendsData();
+    renderSummaryUI();
+};
 
 // 3. 各种保存/添加/删除 操作
 window.saveSummaryConfig = function() {
@@ -11467,12 +11514,9 @@ window.deleteItem = async function(index, type, buttonEl) {
 window.addNewSummaryItem = function() {
     const friend = friendsData[currentChatId];
     if (!friend.summaries) friend.summaries = [];
-    friend.summaries.push({ 
-        text: '手动编写的补充记忆...', 
-        timestamp: Date.now(),
-        startTurn: 0, 
-        endTurn: 0 
-    });
+    friend.summaries.push(createMemoryCard('手动编写的补充记忆...', {
+        kind: 'manual', startTurn: 0, endTurn: 0
+    }));
     saveFriendsData();
     renderSummaryUI();
 }
@@ -11590,7 +11634,8 @@ async function executeSummaryProcess(chatId, messagesArr, startTurn, endTurn) {
 必须以特定结构输出：
 【关键事件】：发生了什么客观事实。
 【情感递进】：角色对用户的好感或心理发生了什么变化。
-【重要锚点】：包括两人之间的约定、提到的特定地点、获得的物品等。`;
+【重要锚点】：包括两人之间的约定、提到的特定地点、获得的物品等。
+【未完成事项】：尚未兑现的约定、未解决的矛盾或待继续剧情；没有则写“无”。`;
     }
     const wordCount = config.wordCount || 300;
 
@@ -11605,30 +11650,31 @@ async function executeSummaryProcess(chatId, messagesArr, startTurn, endTurn) {
     const summaryText = await callAiForSpecialTask(finalPrompt);
 
     if (summaryText) {
-        friend.summaries.push({
-            text: summaryText,
-            timestamp: Date.now(),
+        friend.summaries.push(createMemoryCard(summaryText, Object.assign({
             startTurn: startTurn,
             endTurn: endTurn
-        });
+        }, inferMemoryCardState(summaryText))));
 
-        // 自动折叠压缩机制 (当记忆超过5条时，自动融合前4条)
+        // 自动折叠普通记忆；重要和未完成卡片必须保留，不能被合并掉
         if (friend.summaries.length > 5) {
             try {
-                const combined = friend.summaries.slice(0, 4).map((s, i) => `【片段${i+1}】${s.text}`).join('\n---\n');
-                const condensePrompt = `请将以下多段剧情总结，压缩成一段不超过300字的【核心纲要】，保留最关键的事件、情感转折与重要锚点，去掉重复信息：\n\n${combined}`;
-                const condensedText = await callAiForSpecialTask(condensePrompt);
-                if (condensedText) {
-                    const startT = friend.summaries[0].startTurn;
-                    const endT = friend.summaries[3].endTurn;
-                    // 删除前4条，替换为1条大纲
-                    friend.summaries.splice(0, 4, {
-                        text: "[核心大纲] " + condensedText,
-                        timestamp: Date.now(),
-                        startTurn: startT,
-                        endTurn: endT,
-                        isCondensed: true
-                    });
+                const candidates = friend.summaries.map((item, index) => ({ item, index }))
+                    .filter(row => !row.item.pinned && row.item.status !== 'pending').slice(0, 4);
+                if (candidates.length === 4) {
+                    const combined = candidates.map((row, i) => `【片段${i+1}】${row.item.text}`).join('\n---\n');
+                    const condensePrompt = `请将以下多段剧情总结，压缩成一段不超过300字的【核心纲要】，保留最关键的事件、情感转折与重要锚点，去掉重复信息：\n\n${combined}`;
+                    const condensedText = await callAiForSpecialTask(condensePrompt);
+                    if (condensedText) {
+                        const indexes = new Set(candidates.map(row => row.index));
+                        const firstIndex = candidates[0].index;
+                        const coreCard = createMemoryCard('[核心大纲] ' + condensedText, {
+                            kind: 'core', status: 'active', isCondensed: true,
+                            startTurn: candidates[0].item.startTurn,
+                            endTurn: candidates[3].item.endTurn
+                        });
+                        friend.summaries = friend.summaries.filter((item, index) => !indexes.has(index));
+                        friend.summaries.splice(Math.min(firstIndex, friend.summaries.length), 0, coreCard);
+                    }
                 }
             } catch (err) {
                 console.error("Auto condense failed:", err);

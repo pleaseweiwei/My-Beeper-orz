@@ -127,6 +127,18 @@ async function main() {
         const capped = sandbox.selectRelevantMemories([{ text: '核'.repeat(150), isCondensed: true }, { text: '新'.repeat(150) }], '', { limit: 4, maxChars: 120 });
         assert.equal(capped.length, 2);
         assert.ok(capped.reduce((sum, item) => sum + item.text.length, 0) <= 120);
+        const protectedCards = [
+            { text: '普通旧事' },
+            { text: '永远记住我的生日', pinned: true },
+            { text: '下周去海边的约定', status: 'pending' },
+            { text: '已经完成的误会', status: 'done' },
+            { text: '最新剧情' }
+        ];
+        const required = sandbox.selectRelevantMemories(protectedCards, '', { limit: 1, maxChars: 300 });
+        assert.deepEqual(Array.from(required, item => item.text), ['永远记住我的生日', '下周去海边的约定', '最新剧情']);
+        assert.equal(sandbox.inferMemoryCardState('【未完成事项】：下周去海边').status, 'pending');
+        assert.equal(sandbox.inferMemoryCardState('【未完成事项】：无').status, 'active');
+        assert.equal(sandbox.createMemoryCard('重要原话', { pinned: true }).pinned, true);
     });
 
     await test('正则区分提示词阶段与 markdownOnly 展示阶段', () => {
@@ -213,7 +225,7 @@ async function main() {
         const androidApps = read('android/app/src/main/assets/www/js/apps.js');
         for (const name of [
             'applyPresetRegexScripts', 'applyMarkdownOnlyRegexForDisplay', 'normalizeImportedRegexPlacement',
-            'getActiveGenerationPreset', 'refreshVisibleReasoningUI', 'renderRegexList', 'performOnlineRegen'
+            'getActiveGenerationPreset', 'refreshVisibleReasoningUI', 'renderRegexList', 'performOnlineRegen', 'createEditableItem'
         ]) {
             assert.equal(extractFunction(androidApps, name), extractFunction(appsSource, name), `${name} 与 Android 不一致`);
         }
@@ -221,6 +233,8 @@ async function main() {
             assert.ok(source.includes('options.previewOnly === true'), '缺少 Prompt 预览模式');
             assert.ok(source.includes("if (previewOnly) return { payload, messages: finalMessages"), '预览未在请求前返回');
             assert.ok(source.includes('window.openPromptPreview = async function()'), '缺少 Prompt 预览入口');
+            assert.ok(source.includes('window.rememberCurrentMessage = async function()'), '缺少手动记忆入口');
+            assert.ok(source.includes("row.item.status !== 'pending'"), '自动合并未保护未完成记忆');
         }
         for (const html of [read('index.html'), read('android/app/src/main/assets/www/index.html')]) {
             const macros = html.indexOf('js/chat_macros.js');
@@ -233,6 +247,7 @@ async function main() {
             assert.ok(html.includes('cs-memory-retrieval-toggle'), '缺少记忆检索开关');
             assert.ok(html.includes('id="promptPreviewModal"'), '缺少 Prompt 预览面板');
             assert.ok(html.includes('onclick="openPromptPreview()"'), '缺少 Prompt 预览按钮');
+            assert.ok(html.includes('id="menu-btn-remember"'), '缺少“让 TA 记住”菜单');
         }
     });
 
