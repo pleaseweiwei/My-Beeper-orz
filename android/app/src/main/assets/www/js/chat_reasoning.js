@@ -58,11 +58,7 @@ function createReasoningDetails(reasoning) {
     details.dataset.reasoning = rawText;
 
     const summary = document.createElement('summary');
-    summary.innerHTML = '<span class="message-reasoning-label"><i class="fas fa-lightbulb"></i> 思考过程</span><i class="fas fa-chevron-down message-reasoning-chevron"></i>';
-    const preview = document.createElement('span');
-    preview.className = 'message-reasoning-preview';
-    preview.textContent = text.replace(/\s+/g, ' ');
-    summary.insertBefore(preview, summary.lastElementChild);
+    summary.innerHTML = '<span class="message-reasoning-pill"><i class="fas fa-circle"></i><span>思考</span></span>';
 
     const body = document.createElement('div');
     body.className = 'message-reasoning-content';

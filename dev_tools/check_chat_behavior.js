@@ -267,7 +267,7 @@ async function main() {
     });
 
     await test('Android 共有资源与关键聊天逻辑保持同步', () => {
-        for (const relative of ['js/chat_macros.js', 'js/chat_reasoning.js', 'js/chat_stream.js', 'js/chat_memory.js', 'js/chat_memory_manager.js', 'js/app_groupchat.js', 'css/modules.css']) {
+        for (const relative of ['js/ui_dialog.js', 'js/chat_macros.js', 'js/chat_reasoning.js', 'js/chat_stream.js', 'js/chat_memory.js', 'js/chat_memory_manager.js', 'js/app_groupchat.js', 'css/modules.css']) {
             assert.equal(read(relative), read('android/app/src/main/assets/www', relative), `${relative} 与 Android 不一致`);
         }
         const androidApps = read('android/app/src/main/assets/www/js/apps.js');
@@ -297,13 +297,14 @@ async function main() {
         assert.ok(groupSource.includes('memoryCardsStr'), '群聊提示词未注入记忆卡片');
         assert.ok(groupSource.includes('gs-auto-memory-toggle'), '群聊设置未加载自动记忆开关');
         for (const html of [read('index.html'), read('android/app/src/main/assets/www/index.html')]) {
+            const uiDialog = html.indexOf('js/ui_dialog.js');
             const macros = html.indexOf('js/chat_macros.js');
             const reasoning = html.indexOf('js/chat_reasoning.js');
             const stream = html.indexOf('js/chat_stream.js');
             const memory = html.indexOf('js/chat_memory.js');
             const manager = html.indexOf('js/chat_memory_manager.js');
             const apps = html.indexOf('js/apps.js');
-            assert.ok(macros >= 0 && reasoning > macros && stream > reasoning && memory > stream && manager > memory && apps > manager, '脚本加载顺序错误');
+            assert.ok(uiDialog >= 0 && macros > uiDialog && reasoning > macros && stream > reasoning && memory > stream && manager > memory && apps > manager, '脚本加载顺序错误');
             assert.ok(html.includes('hide-reasoning-toggle'), '缺少思考隐藏开关');
             assert.ok(html.includes('cs-memory-retrieval-toggle'), '缺少记忆检索开关');
             assert.ok(html.includes('id="promptPreviewModal"'), '缺少 Prompt 预览面板');
