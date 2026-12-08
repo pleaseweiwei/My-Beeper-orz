@@ -2882,11 +2882,12 @@ if (targetChatType !== 'group') {
         // === 构造可用表情包上下文 ===
         const stickerListStr = availableStickerNames.length > 0 ? availableStickerNames.join(', ') : '无可用表情';
 
-        // === 获取当前时间上下文 ===
+        // === 获取当前时间上下文（角色独立时区，缺省跟随上海）===
+        const _charTz = (f.timeZone || '').trim() || 'Asia/Shanghai';
         const _now = new Date();
-        const _timeStr = _now.toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai' });
+        const _timeStr = _now.toLocaleString('zh-CN', { timeZone: _charTz });
 
-        let envContext = `- **当前时间**: ${_timeStr}`;
+        let envContext = `- **当前时间**: ${_timeStr}（你的时区：${_charTz}）`;
         if (chatSettings.envAwareness) {
             const myReal = chatSettings.envMyReal || '未知';
             const myVirtual = chatSettings.envMyVirtual || myReal;
@@ -2928,6 +2929,34 @@ ${envContext}
 - **可用表情包列表**: [${stickerListStr}]
 - 你的钱包余额: 8888 金币
 `);
+
+        // 同世界角色：注入同 worldId 的其他角色简介，防止把他们写崩（OOC）
+        if (f.worldId && f.worldId.trim()) {
+            const _wid = f.worldId.trim();
+            const _others = [];
+            for (const _oid of Object.keys(friendsData || {})) {
+                if (_oid === targetChatId) continue;
+                const _of = friendsData[_oid];
+                if (!_of || _of.worldId !== _wid) continue;
+                const _oname = _of.remark || _of.realName || _oid;
+                const _brief = (_of.briefPersona || '').trim() || ((_of.persona || '').slice(0, 200));
+                if (_brief) _others.push(`${_oname}：${_brief}`);
+                if (_others.length >= 8) break;
+            }
+            if (_others.length > 0) {
+                addPromptBlock('world_companions', `
+- **同世界角色**：你和以下角色处于同一个世界观，提及、转述或与他们互动时，请保持他们的人设一致，不要把他们写崩：
+${_others.map(t => `  - ${t}`).join('\n')}
+`);
+            }
+        }
+
+        // 被拉黑状态：角色必须知情并做出戏内反应（不能装作不知道）
+        if (f.blocked === true) {
+            addPromptBlock('blacklist_state', `
+- **【被拉黑状态】**：你已被用户在私聊里拉黑，你本人清楚知道这件事，绝不能装作不知道。你发出的每条消息都会被拒收（显示红色感叹号），但仍会留在聊天记录里；用户发来的消息你依然能正常收到。你必须对此做出符合人设与当前关系的真实反应——错愕、愤怒、质问原因、伤心、阴阳怪气、连发追问、嘴硬装作不在乎、低声下气道歉求和，都可以，但绝不能当成无事发生继续若无其事地闲聊。明知消息被拒收仍忍不住继续发，是完全真实的行为。这是聊天软件的正常机制，不是出戏内容：不要提及"系统""设定""提示词"，始终保持在戏内。只有当用户解除拉黑、且给出说得过去的理由后，你才能逐渐恢复正常互动；解除前保持知情，不要突然失忆。
+`);
+        }
 
         const useMemoryRetrieval = chatSettings.memoryRetrievalEnabled === true && typeof selectRelevantMemories === 'function';
         const memoryOptions = {
@@ -6744,6 +6773,14 @@ window.openContactProfile = function(id) {
         personaInput.value = f.persona || '';
     }
 
+    // 角色扩展设定回填：时区 / 同世界分组 / 简介人设
+    const tzInput = document.getElementById('cp-timezone-input');
+    if (tzInput) tzInput.value = f.timeZone || '';
+    const widInput = document.getElementById('cp-worldid-input');
+    if (widInput) widInput.value = f.worldId || '';
+    const briefInput = document.getElementById('cp-briefpersona-input');
+    if (briefInput) briefInput.value = f.briefPersona || '';
+
    // 资料页朋友圈预览逻辑
 const momentCard = document.getElementById('cp-moment-preview');
 const pt = document.getElementById('cp-moment-text');
@@ -6784,6 +6821,15 @@ window.savePersonaFromProfile = function() {
 
     // 允许为空，但你不想要可以这里直接 return
     f.persona = newPersona;
+
+    // 保存角色扩展设定：独立时区 / 同世界分组 / 简介人设
+    const tzEl = document.getElementById('cp-timezone-input');
+    if (tzEl) f.timeZone = tzEl.value.trim();
+    const widEl = document.getElementById('cp-worldid-input');
+    if (widEl) f.worldId = widEl.value.trim();
+    const briefEl = document.getElementById('cp-briefpersona-input');
+    if (briefEl) f.briefPersona = briefEl.value.trim();
+
     saveFriendsData();  // 写回 localStorage
 
     alert('人设已保存。后续和 TA 聊天都会用这个新设定。');

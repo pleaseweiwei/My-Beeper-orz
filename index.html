@@ -2596,6 +2596,36 @@
         </button>
     </div>
 </div>
+
+        <!-- 角色扩展设定：独立时区 / 同世界分组 / 简介人设（供同世界角色互引） -->
+        <div class="wc-menu-group">
+            <div class="wc-menu-item" style="border-bottom:none; padding-bottom:5px;">
+                <i class="fas fa-globe-asia menu-icon"></i>
+                <span>角色设定</span>
+            </div>
+            <div style="padding: 0 20px 15px;">
+                <label style="display:block; font-size: calc(12px * var(--font-scale)); color:#888; margin: 10px 0 4px;">所在时区（IANA，留空默认上海）</label>
+                <input id="cp-timezone-input" type="text"
+                       placeholder="如 America/New_York、Europe/London、Asia/Tokyo"
+                       style="width:100%; box-sizing:border-box; border:1px solid #eee; border-radius:10px; padding:8px 10px; font-size: calc(13px * var(--font-scale)); background:#fafafa;">
+                <label style="display:block; font-size: calc(12px * var(--font-scale)); color:#888; margin: 10px 0 4px;">同世界分组 ID（相同 ID 的角色会互相知道对方人设）</label>
+                <input id="cp-worldid-input" type="text"
+                       placeholder="如 school、myworld，留空表示不加入任何世界"
+                       style="width:100%; box-sizing:border-box; border:1px solid #eee; border-radius:10px; padding:8px 10px; font-size: calc(13px * var(--font-scale)); background:#fafafa;">
+                <label style="display:block; font-size: calc(12px * var(--font-scale)); color:#888; margin: 10px 0 4px;">简介人设（给同世界其他角色看，100-200字；留空自动用人设前200字）</label>
+                <textarea id="cp-briefpersona-input"
+                          class="cp-persona-box"
+                          placeholder="简短描述这个角色的身份、性格和与他人的关系，供同世界角色参考…"
+                          style="min-height: 60px;"></textarea>
+            </div>
+            <div style="padding: 0 20px 20px;">
+                <button class="btn-secondary"
+                        style="width:100%; border-radius: 12px; height: 38px; background: #f9f9f9;"
+                        onclick="savePersonaFromProfile()">
+                    <i class="fas fa-save"></i> 保存设定
+                </button>
+            </div>
+        </div>
         <!-- 第三部分：朋友圈入口（去掉图片，变成纯文字条目） -->
         <div class="wc-menu-group" id="cp-moment-preview" onclick="openContactMoments()" style="cursor:pointer;">
             <div class="wc-menu-item">

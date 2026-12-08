@@ -1365,7 +1365,7 @@
 
                     <!-- 新增：多条目提示词容器 -->
                     <div style="background: #fff; padding: 15px; border-radius: 16px; border: 1px solid #ebebeb; box-shadow: 0 4px 15px rgba(0,0,0,0.02); margin-bottom: 15px;">
-                        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 15px;">
+                        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
                             <label style="font-size: calc(11px * var(--font-scale)); color: #888; font-weight: 700; letter-spacing: 1px; margin: 0;">提示词条目 (PROMPTS)</label>
                             <button onclick="addPresetPromptItem()" style="background: #f0f0f0; color: #333; border: none; padding: 4px 10px; border-radius: 6px; font-size: calc(11px * var(--font-scale)); font-weight: 700; cursor: pointer;"><i class="fas fa-plus"></i> 添加条目</button>
                         </div>
@@ -1749,6 +1749,54 @@
                                 <span id="font-scale-value" style="color:#2b2b2b; font-weight:800;">100%</span>
                             </label>
                             <input type="range" id="font-scale-slider" min="0.8" max="1.3" step="0.05" value="1" style="width:100%;">
+                        </div>
+                    </div>
+
+                    <!-- 1b. 桌面外观：日间/夜间 + 图标半透明 -->
+                    <div class="stg-label">DESKTOP <span class="stg-cn">桌面外观</span></div>
+                    <div class="stg-card">
+                        <div class="form-group stg-flex-row">
+                            <label>日间 / 夜间</label>
+                            <select id="desktop-mode-select" onchange="setDesktopAppearance({mode:this.value})">
+                                <option value="day">日间版</option>
+                                <option value="night">夜间版</option>
+                            </select>
+                        </div>
+                        <div class="stg-toggle-row">
+                            <div class="stg-tr-title">自动切换（到点变黑/变白）</div>
+                            <label class="switch" style="margin:0;"><input type="checkbox" id="desktop-auto-toggle" onchange="setDesktopAppearance({auto:this.checked})"><span class="slider round"></span></label>
+                        </div>
+                        <div class="form-group stg-flex-row">
+                            <label>夜间开始时间</label>
+                            <input type="time" id="desktop-night-start" value="19:00" style="width:110px;" onchange="setDesktopAppearance({nightStart:this.value})">
+                        </div>
+                        <div class="form-group stg-flex-row">
+                            <label>白天开始时间</label>
+                            <input type="time" id="desktop-day-start" value="07:00" style="width:110px;" onchange="setDesktopAppearance({dayStart:this.value})">
+                        </div>
+                        <div class="form-group">
+                            <label style="display:flex; justify-content:space-between; margin-bottom:8px;">
+                                <span>图标透明度</span>
+                                <span id="icon-alpha-value" style="color:#2b2b2b; font-weight:800;">90%</span>
+                            </label>
+                            <input type="range" id="icon-alpha-slider" min="10" max="100" step="5" value="90" style="width:100%;" oninput="setDesktopAppearance({iconAlpha:this.value})">
+                        </div>
+                        <div class="form-group stg-flex-row">
+                            <label>图标颜色</label>
+                            <div style="display:flex; gap:8px; align-items:center;">
+                                <input type="color" id="desktop-icon-color" value="#444444" style="width:32px; height:32px; border:none; padding:0; background:none; cursor:pointer; border-radius:50%; overflow:hidden;" oninput="setDesktopAppearance({iconColor:this.value})">
+                                <button type="button" class="stg-ps-btn" style="background:rgba(0,0,0,0.05); color:#555;" onclick="setDesktopAppearance({iconColor:''})">默认</button>
+                            </div>
+                        </div>
+                        <div class="form-group stg-flex-row" style="border-bottom:none;">
+                            <label>名字颜色</label>
+                            <div style="display:flex; gap:8px; align-items:center;">
+                                <input type="color" id="desktop-label-color" value="#222222" style="width:32px; height:32px; border:none; padding:0; background:none; cursor:pointer; border-radius:50%; overflow:hidden;" oninput="setDesktopAppearance({labelColor:this.value})">
+                                <button type="button" class="stg-ps-btn" style="background:rgba(0,0,0,0.05); color:#555;" onclick="setDesktopAppearance({labelColor:''})">默认</button>
+                            </div>
+                        </div>
+                        <div style="font-size: calc(10px * var(--font-scale)); color:#999; padding-top:8px; line-height:1.6;">
+                            透明度越低，图标越通透（100% 就是原来的实色）。夜间版会自动换成深色半透明底，图标和名字颜色都可以再单独调。
                         </div>
                     </div>
 
@@ -2548,6 +2596,36 @@
         </button>
     </div>
 </div>
+
+        <!-- 角色扩展设定：独立时区 / 同世界分组 / 简介人设（供同世界角色互引） -->
+        <div class="wc-menu-group">
+            <div class="wc-menu-item" style="border-bottom:none; padding-bottom:5px;">
+                <i class="fas fa-globe-asia menu-icon"></i>
+                <span>角色设定</span>
+            </div>
+            <div style="padding: 0 20px 15px;">
+                <label style="display:block; font-size: calc(12px * var(--font-scale)); color:#888; margin: 10px 0 4px;">所在时区（IANA，留空默认上海）</label>
+                <input id="cp-timezone-input" type="text"
+                       placeholder="如 America/New_York、Europe/London、Asia/Tokyo"
+                       style="width:100%; box-sizing:border-box; border:1px solid #eee; border-radius:10px; padding:8px 10px; font-size: calc(13px * var(--font-scale)); background:#fafafa;">
+                <label style="display:block; font-size: calc(12px * var(--font-scale)); color:#888; margin: 10px 0 4px;">同世界分组 ID（相同 ID 的角色会互相知道对方人设）</label>
+                <input id="cp-worldid-input" type="text"
+                       placeholder="如 school、myworld，留空表示不加入任何世界"
+                       style="width:100%; box-sizing:border-box; border:1px solid #eee; border-radius:10px; padding:8px 10px; font-size: calc(13px * var(--font-scale)); background:#fafafa;">
+                <label style="display:block; font-size: calc(12px * var(--font-scale)); color:#888; margin: 10px 0 4px;">简介人设（给同世界其他角色看，100-200字；留空自动用人设前200字）</label>
+                <textarea id="cp-briefpersona-input"
+                          class="cp-persona-box"
+                          placeholder="简短描述这个角色的身份、性格和与他人的关系，供同世界角色参考…"
+                          style="min-height: 60px;"></textarea>
+            </div>
+            <div style="padding: 0 20px 20px;">
+                <button class="btn-secondary"
+                        style="width:100%; border-radius: 12px; height: 38px; background: #f9f9f9;"
+                        onclick="savePersonaFromProfile()">
+                    <i class="fas fa-save"></i> 保存设定
+                </button>
+            </div>
+        </div>
         <!-- 第三部分：朋友圈入口（去掉图片，变成纯文字条目） -->
         <div class="wc-menu-group" id="cp-moment-preview" onclick="openContactMoments()" style="cursor:pointer;">
             <div class="wc-menu-item">
@@ -3578,15 +3656,39 @@
                 <label>深度 (Depth, 距离最新对话条数)</label>
                 <input type="number" id="entry-depth" value="2" min="1" max="100" style="width: 100%; border: 1px solid #eee; border-radius: 8px; padding: 10px; font-size: calc(13px * var(--font-scale)); background: #fafafa; outline: none;">
             </div>
+            <div class="wb-form-row">
+                <div class="wb-input-group" style="flex:1;">
+                    <label>触发顺序</label>
+                    <input type="number" id="entry-order" value="50" min="0" max="9999" placeholder="越小越靠前">
+                </div>
+                <div class="wb-input-group" style="flex:1;">
+                    <label>触发概率 (%)</label>
+                    <input type="number" id="entry-probability" value="100" min="0" max="100" placeholder="100=必触发">
+                </div>
+            </div>
             <div class="input-group">
                 <label>备注 (Comment)</label>
                 <input type="text" id="entry-comment" placeholder="仅用于自己看">
             </div>
-            <div class="wb-form-row">
+            <div class="wb-form-row" style="flex-wrap: wrap; gap: 12px;">
                  <div class="wb-toggle-group">
                     <label>启用 (Enabled)</label>
                     <label class="switch" style="transform: scale(0.8);">
                         <input type="checkbox" id="entry-enabled" checked>
+                        <span class="slider round"></span>
+                    </label>
+                </div>
+                <div class="wb-toggle-group">
+                    <label>正则 (Regex)</label>
+                    <label class="switch" style="transform: scale(0.8);">
+                        <input type="checkbox" id="entry-use-regex">
+                        <span class="slider round"></span>
+                    </label>
+                </div>
+                <div class="wb-toggle-group">
+                    <label>常驻 (Always)</label>
+                    <label class="switch" style="transform: scale(0.8);">
+                        <input type="checkbox" id="entry-constant">
                         <span class="slider round"></span>
                     </label>
                 </div>
