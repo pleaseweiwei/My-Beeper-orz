@@ -47,7 +47,12 @@ function isReasoningHidden() {
 
 function createReasoningDetails(reasoning) {
     const rawText = String(reasoning || '').trim();
-    if (!rawText || isReasoningHidden()) return null;
+    if (!rawText) return null;
+    // 全局隐藏思考胶囊：用户要求去掉思维链显示。
+    // 数据照常解析、落入历史、参与上下文，仅不渲染 UI；
+    // 想恢复时在某处设置 window.__ENABLE_REASONING_PILL = true 即可。
+    if (!window.__ENABLE_REASONING_PILL) return null;
+    if (isReasoningHidden()) return null;
     // 展示层才执行 markdownOnly 思考脚本，原始 reasoning 仍会写入历史
     const text = typeof applyMarkdownOnlyRegexForDisplay === 'function'
         ? String(applyMarkdownOnlyRegexForDisplay(rawText, 'think') || '').trim()
