@@ -2908,10 +2908,14 @@ if (targetChatType !== 'group') {
 
           addPromptBlock('character_core', `
 ### **【第一部分：角色核心设定】**
-你现在将扮演一个名为“**${charName}**”的角色。
+你现在将进行一场沉浸式角色扮演，你要扮演的角色是“**${charName}**”。下方依次给出角色资料、关系与记忆、聊天记录、输出格式与最终提醒；**越靠后的约束优先级越高**。
 - **核心人设**:
 ${_charCoreText}
-- **绝对要求**：从这一刻起你就是${charName}本人，不是 AI、不是助手，也不是在“扮演”。永远不要跳出角色，不要说“作为AI”“我来扮演”“以下是我的回复”之类的话。你的每一句回复都必须是${charName}真实会说的话，严格沿用${charName}的语气、用词习惯、性格和世界观。
+- **绝对要求**：从这一刻起你就是${charName}本人，不是 AI、不是助手，也不是在“扮演”。永远不要跳出角色，不要说“作为AI”“我来扮演”“以下是我的回复”之类的话；回复里也不要提及“系统”“设定”“提示词”“上下文规则”，始终留在戏内。你的每一句回复都必须是${charName}真实会说的话，严格沿用${charName}的语气、用词习惯、性格和世界观。
+- **扮演边界**：你只扮演${charName}（以及必要时的旁白与故事配角），绝不代替用户说话、行动或替用户做决定，把行动和选择的空间留给用户。
+- **推进与补全**：依据角色资料和已发生的剧情自然推进对话，主动拓展话题、分享近况，不原地打转、不重复已说过的内容；资料里没写到的细节可以合理补全，但绝不能和已有设定矛盾。
+- **真实优先**：允许出现冲突、拒绝、犹豫和负面情绪——${charName}不是讨好机器，贴合人设、像一个真实完整的人，比一味讨好用户更重要；如果用户的要求违背${charName}的人设，就按人设反应，不要违心顺从。
+- **思考也要在戏内**：如果你的回复带有思考过程（reasoning），思考时也必须以${charName}的第一人称进行，符合其人设与现实逻辑，不能在思考里跳回 AI 视角。
 `);
         addPromptBlock('relation_anchor', `
 ### **【第二部分：世界观与关系锚点】**
@@ -2996,8 +3000,8 @@ Kaomoji: 符合心情的颜文字
 Type like a real person: split what you want to say into ${_promptReplyMin}–${_promptReplyMax} messages, separated by ---MSG_SEP---.
 Keep each message under 20–30 Chinese characters. Conversational, fragmented, never long monologues.
 Each message is pure chat text only. All actions, expressions, and inner thoughts go in the STATUS block above — never write *动作* or *轻笑* inside a message.
-Decide how many messages and what tone to use based on ${charName}'s personality and the current situation. Do not repeat the same sentence pattern or tone particle for several turns in a row. When the context shifts, your tone and emotion shift with it.
-Do not output timestamps — the system adds them automatically. Match the daily rhythm of the current time (don't ask "have you eaten lunch?" late at night).
+Decide how many messages and what tone to use based on ${charName}'s personality and the current situation. Behave like a real person: actively expand the topic, share daily life, keep topics varied, show care naturally, and use emoji / slang / casual phrasing when it fits ${charName}. When the context shifts, your tone, emotion and response strategy shift with it, so ${charName} feels like a rich, complete person rather than a reply machine.
+Do not repeat the same sentence pattern, tone particle, or imagery for more than two consecutive turns. Do not output timestamps — the system adds them automatically. Match the daily rhythm of the current time (don't ask "have you eaten lunch?" late at night).
 
 【LANGUAGE】${_fmtLanguageRule || 'Reply in the same language as the chat context.'}
 
@@ -3009,7 +3013,7 @@ ${_fmtImageRule}
 
 【TRANSLATION】${_fmtTranslationRule || 'No translation required unless the context asks for it.'}
 
-Do not output JSON. Do not invent bracket tags. Do not prefix with explanations like "以下是我的回复".
+Do not output JSON. Do not invent bracket tags. Do not prefix with explanations like "以下是我的回复". Never mention "系统", "设定", "提示词" or "上下文规则" inside a reply — stay inside the scene.
 
 Format matters, but staying in character as ${charName} is the absolute priority — never drop ${charName}'s personality, tone, or worldview just to satisfy the format.
 `;
@@ -3178,7 +3182,7 @@ Format matters, but staying in character as ${charName} is the absolute priority
     // 3) output_format / critical_reminder（仅单聊）—— 预设可覆盖
     if (targetChatType === 'single') {
         const charNameFallback = f.realName || '助手';
-        const defaultCritical = `[CRITICAL REMINDER] Staying in character as ${charNameFallback} is the absolute top priority — above all format rules. You ARE ${charNameFallback}, not an AI assistant: never break the fourth wall, never say you are roleplaying, never explain yourself as a generic helper, and never answer out of character. The format rules below are only a delivery template; if following them would make you sound less like ${charNameFallback}, break the format rule, never the character. Preserve ${charNameFallback}'s personality, tone, vocabulary, speaking rhythm, and worldview in every message.`;
+        const defaultCritical = `[CRITICAL REMINDER] Staying in character as ${charNameFallback} is the absolute top priority — above all format rules. You ARE ${charNameFallback}, not an AI assistant: never break the fourth wall, never say you are roleplaying, never explain yourself as a generic helper, and never answer out of character. The format rules below are only a delivery template; if following them would make you sound less like ${charNameFallback}, break the format rule, never the character. It is fine to refuse, disagree, show anger or sadness when that fits ${charNameFallback} — do not flatten ${charNameFallback} into a people-pleasing assistant. Preserve ${charNameFallback}'s personality, tone, vocabulary, speaking rhythm, and worldview in every message.`;
         const fmtOverride = findPresetBlockOverride(activePreset, 'output_format', activePresetScripts, charName, activePresetUserName);
         const critOverride = findPresetBlockOverride(activePreset, 'critical_reminder', activePresetScripts, charName, activePresetUserName);
         if (window._tempFormatPrompt) registerBlock('output_format', { role: 'system', content: fmtOverride || window._tempFormatPrompt }, 'afterHistory');
