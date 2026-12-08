@@ -1,0 +1,190 @@
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+
+const ROOT = path.resolve(__dirname, '..');
+const ANDROID = path.join(ROOT, 'android/app/src/main/assets/www');
+const appsSource = fs.readFileSync(path.join(ROOT, 'js/apps.js'), 'utf8');
+let passed = 0;
+
+function read(...parts) {
+    return fs.readFileSync(path.join(ROOT, ...parts), 'utf8');
+}
+
+function extractFunction(source, name) {
+    const match = new RegExp(`(?:async\\s+)?function\\s+${name}\\s*\\(`).exec(source);
+    assert.ok(match, `找不到函数 ${name}`);
+    const bodyStart = source.indexOf('{', match.index + match[0].length);
+    let depth = 0;
+    for (let i = bodyStart; i < source.length; i++) {
+        if (source[i] === '{') depth++;
+        if (source[i] === '}') depth--;
+        if (depth === 0) return source.slice(match.index, i + 1);
+    }
+    throw new Error(`函数 ${name} 缺少结束括号`);
+}
+
+async function test(name, fn) {
+    await fn();
+    passed++;
+    console.log(`ok ${passed} - ${name}`);
+}
+
+function createStore() {
+    const values = new Map();
+    return {
+        getItem: key => values.has(key) ? values.get(key) : null,
+        setItem: (key, value) => values.set(key, String(value)),
+        removeItem: key => values.delete(key)
+    };
+}
+
+async function main() {
+    await test('宏展开覆盖角色卡字段、运行变量与缺省回退', () => {
+        const sandbox = {
+            console, Math, Date,
+            window: {},
+            localStorage: createStore(),
+            currentChatId: 'friend',
+            friendsData: {
+                friend: {
+                    realName: '小夏', description: '描述', personality: '性格', scenario: '场景',
+                    mesExample: '示例', persona: '旧合并人设'
+                }
+            }
+        };
+        vm.createContext(sandbox);
+        vm.runInContext(read('js/chat_macros.js'), sandbox);
+        const context = sandbox.getChatMacroContext(sandbox.friendsData.friend, '', '我');
+        const expanded = sandbox.expandChatMacros(
+            '{{char}}|{{user}}|{{description}}|{{personality}}|{{scenario}}|{{mesExamples}}|{{persona}}|A{{newline}}B|{{unknown}}',
+            context
+        );
+        assert.equal(expanded, '小夏|我|描述|性格|场景|示例|旧合并人设|A\nB|{{unknown}}');
+        assert.match(sandbox.expandChatMacros('{{date}}', context), /^\d{4}-\d{2}-\d{2}$/);
+        assert.match(sandbox.expandChatMacros('{{time}}', context), /^\d{2}:\d{2}$/);
+        assert.ok(Number(sandbox.expandChatMacros('{{random}}', context)) >= 1);
+        assert.equal(sandbox.applyPresetMacros('{{description}}', '', ''), '描述');
+    });
+
+    await test('思考解析兼容原生字段、Anthropic 块和 think 标签', () => {
+        const sandbox = { console, window: {}, localStorage: createStore(), document: {} };
+        vm.createContext(sandbox);
+        vm.runInContext(read('js/chat_reasoning.js'), sandbox);
+        const result = sandbox.splitAIResponseReasoning([
+            { type: 'thinking', thinking: '块思考' },
+            { type: 'text', text: '正文一' },
+            { type: 'text', text: '<think>标签思考</think>正文二' },
+            { type: 'redacted_thinking', data: '隐藏' }
+        ], { reasoning_content: '原生思考' });
+        assert.equal(result.content, '正文一\n正文二');
+        assert.equal(result.reasoning, '原生思考\n\n块思考\n\n标签思考');
+        sandbox.localStorage.setItem('myCoolPhone_aiSettings', JSON.stringify({ hideReasoning: true }));
+        assert.equal(sandbox.isReasoningHidden(), true);
+    });
+
+    await test('正则区分提示词阶段与 markdownOnly 展示阶段', () => {
+        const localStorage = createStore();
+        localStorage.setItem('myCoolPhone_aiSettings', JSON.stringify({ activePresetId: 'p' }));
+        const sandbox = {
+            console, window: {}, localStorage,
+            SETTINGS_KEY: 'myCoolPhone_aiSettings',
+            tavernPresets: [{ id: 'p', regexScripts: [
+                { placement: 'ai', regex: 'A', replace: 'X', markdownOnly: true },
+                { placement: 'think', regex: 'T', replace: 'R', markdownOnly: true }
+            ] }]
+        };
+        vm.createContext(sandbox);
+        vm.runInContext([
+            extractFunction(appsSource, 'applyPresetRegexScripts'),
+            extractFunction(appsSource, 'getActiveGenerationPreset'),
+            extractFunction(appsSource, 'applyMarkdownOnlyRegexForDisplay')
+        ].join('\n'), sandbox);
+        const scripts = [{ placement: 'ai', regex: 'A', replace: 'X', markdownOnly: true }];
+        assert.equal(sandbox.applyPresetRegexScripts('AB', scripts, 'ai', false), 'AB');
+        assert.equal(sandbox.applyPresetRegexScripts('AB', scripts, 'ai', true), 'XB');
+        assert.equal(sandbox.applyMarkdownOnlyRegexForDisplay('AB', 'ai'), 'XB');
+        assert.equal(sandbox.applyMarkdownOnlyRegexForDisplay('AT', 'think'), 'AR');
+        const legacyUser = [{ placement: 'user', regex: 'U', replace: 'V', markdownOnly: true }];
+        assert.equal(sandbox.applyPresetRegexScripts('U', legacyUser, 'user', false), 'V');
+        assert.equal(sandbox.applyPresetRegexScripts('A{', [{ regex: '(', replace: 'x' }], 'ai'), 'A{');
+    });
+
+    await test('正则编辑器安全转义 textarea 与属性内容', () => {
+        const container = { innerHTML: '', children: [], appendChild(node) { this.children.push(node); } };
+        const sandbox = {
+            console,
+            document: {
+                getElementById: () => container,
+                createElement: () => ({ style: {}, dataset: {}, className: '', innerHTML: '' })
+            }
+        };
+        vm.createContext(sandbox);
+        vm.runInContext(extractFunction(appsSource, 'renderRegexList'), sandbox);
+        sandbox.renderRegexList([{ regex: '</textarea>&"', replace: '<b>"</b>' }]);
+        const html = container.children[0].innerHTML;
+        assert.ok(!html.includes('</textarea>&'));
+        assert.ok(html.includes('&lt;/textarea&gt;&amp;&quot;'));
+        assert.ok(html.includes('&lt;b&gt;&quot;&lt;/b&gt;'));
+    });
+
+    await test('在线重回同步数据库、缓存、待写入和分批渲染状态', async () => {
+        const history = [
+            { id: 'a', timestamp: 111 }, { id: 'b', timestamp: 222 }, { id: 'c', timestamp: 333 }
+        ];
+        let saved = null;
+        let generated = false;
+        const rowB = { id: 'b', nextElementSibling: null, removed: false, getAttribute() { return this.id; }, remove() { this.removed = true; } };
+        const rowC = { id: 'c', nextElementSibling: null, removed: false, getAttribute() { return this.id; }, remove() { this.removed = true; } };
+        rowB.nextElementSibling = rowC;
+        const sandbox = {
+            console, window: { _currentChatRenderedCount: 3 }, currentChatId: 'chat',
+            chatHistoryCache: { chat: history }, chatHistorySaveTimers: { chat: setTimeout(() => {}, 10000) },
+            loadChatHistory: async () => sandbox.chatHistoryCache.chat,
+            scopedChatKey: key => key, confirm: () => true,
+            showAiErrorModal: (title, message) => { throw new Error(`${title}: ${message}`); },
+            document: { getElementById: () => null },
+            IDB: { set: async (key, value) => { saved = value; } },
+            sendMessageToAI: () => { generated = true; return Promise.resolve(); },
+            clearTimeout
+        };
+        vm.createContext(sandbox);
+        vm.runInContext(extractFunction(appsSource, 'performOnlineRegen'), sandbox);
+        await sandbox.performOnlineRegen(rowB);
+        assert.deepEqual(Array.from(saved, item => item.id), ['a']);
+        assert.equal(saved[0].timestamp, 111);
+        assert.equal(sandbox.chatHistoryCache.chat, saved);
+        assert.equal(sandbox.window._currentChatHistory, saved);
+        assert.equal(sandbox.window._currentChatRenderedCount, 1);
+        assert.equal(sandbox.chatHistorySaveTimers.chat, undefined);
+        assert.ok(rowB.removed && rowC.removed && generated);
+    });
+
+    await test('Android 共有资源与关键聊天逻辑保持同步', () => {
+        for (const relative of ['js/chat_macros.js', 'js/chat_reasoning.js', 'css/modules.css']) {
+            assert.equal(read(relative), read('android/app/src/main/assets/www', relative), `${relative} 与 Android 不一致`);
+        }
+        const androidApps = read('android/app/src/main/assets/www/js/apps.js');
+        for (const name of [
+            'applyPresetRegexScripts', 'applyMarkdownOnlyRegexForDisplay', 'normalizeImportedRegexPlacement',
+            'getActiveGenerationPreset', 'refreshVisibleReasoningUI', 'renderRegexList', 'performOnlineRegen'
+        ]) {
+            assert.equal(extractFunction(androidApps, name), extractFunction(appsSource, name), `${name} 与 Android 不一致`);
+        }
+        for (const html of [read('index.html'), read('android/app/src/main/assets/www/index.html')]) {
+            const macros = html.indexOf('js/chat_macros.js');
+            const reasoning = html.indexOf('js/chat_reasoning.js');
+            const apps = html.indexOf('js/apps.js');
+            assert.ok(macros >= 0 && reasoning > macros && apps > reasoning, '脚本加载顺序错误');
+            assert.ok(html.includes('hide-reasoning-toggle'), '缺少思考隐藏开关');
+        }
+    });
+
+    console.log(`\n${passed} 项检查全部通过`);
+}
+
+main().catch(error => {
+    console.error(error);
+    process.exitCode = 1;
+});
